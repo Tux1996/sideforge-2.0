@@ -23,6 +23,12 @@ public final class LibraryEntry {
     public var provisioningProfileName: String?
     public var signedAt: Date?
     public var addedAt: Date
+    /// Relative path (under `SideforgeStorage.Directory.reports`, via `GuardKit.GuardReportStore`)
+    /// to the Guard report for whatever's currently installed — how the Security Diff feature
+    /// knows what to compare a pending update's fresh scan against. `nil` for entries created
+    /// before this field existed, or if saving the report failed at sign time (non-fatal: it
+    /// just means no diff can be shown for this app's next update).
+    public var installedGuardReportPath: String?
 
     public init(
         id: String,
@@ -38,7 +44,8 @@ public final class LibraryEntry {
         signingIdentityName: String? = nil,
         provisioningProfileName: String? = nil,
         signedAt: Date? = nil,
-        addedAt: Date = .now
+        addedAt: Date = .now,
+        installedGuardReportPath: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -54,6 +61,7 @@ public final class LibraryEntry {
         self.provisioningProfileName = provisioningProfileName
         self.signedAt = signedAt
         self.addedAt = addedAt
+        self.installedGuardReportPath = installedGuardReportPath
     }
 
     public var hasUpdateAvailable: Bool {

@@ -11,6 +11,7 @@ This rule is absolute and applies to every string Sideforge ever shows a user:
 - Guard's risk classifications are `Low Risk`, `Moderate Risk`, `Elevated Risk`, `High Risk`, `Known Threat`, `Analysis Incomplete` — never "Safe" or "Clean."
 - Every score Guard produces must be explainable: a tap on "Why this score?" shows the exact findings that produced it. No opaque model output.
 - Source trust (Official/Verified Community/Community/Local/Unverified/Blocked) and Guard's findings are separate concepts. A trusted source does not mean Sideforge audited the app.
+- Sideforge's rule-based malware scanner (`GuardKit.RuleBasedMalwareRuleScanner`, Phase 7) is **YARA-inspired, not YARA-compatible** — it cannot load real `.yar` files, has no wildcard/regex pattern support, and ships no real malware-signature database (its bundled starter rules are explicitly illustrative). This is a deliberate scope decision, stated here rather than left for a user to discover.
 
 ## Threat model
 
@@ -21,7 +22,7 @@ Sideforge treats all of the following as adversarial input or attack surface:
 - Malformed Mach-O binaries
 - Malicious or spoofed source/catalog metadata (a source declaring a hash/bundle ID that doesn't match the download is a **Source Integrity Failure**, surfaced explicitly, never silently continued past)
 - Compromised source feeds
-- Malicious YARA (or equivalent) rules — official rule packages are cryptographically verified before use; arbitrary remote rule updates without integrity validation are never trusted
+- Malicious or malformed malware-detection rule files — Sideforge's rule engine (`GuardKit.RuleFileLoader`) only ever loads files the user explicitly imports via the Files picker, or the bundled starter set; there is no remote/automatic rule-package fetch mechanism as of Phase 7, so there is nothing to cryptographically verify yet. A malformed individual rule is skipped with a diagnostic rather than failing the whole load, but this is a parsing-robustness guarantee, not a trust/integrity one — if a future phase adds remote rule distribution, that will need its own signature verification before this line can honestly claim one exists
 - Certificate/private-key theft and P12 password leakage — see VaultKit below
 - Log leakage of secrets
 - Unsafe temporary files during extraction/signing
@@ -36,10 +37,10 @@ Sideforge treats all of the following as adversarial input or attack surface:
 
 ## Network privacy
 
-- The default posture is **Local Scan**: no IPA ever leaves the device.
-- **Hash Reputation** (opt-in): only a SHA-256 hash is sent to a configured reputation provider.
-- **Deep Analysis** (opt-in, explicit per-file confirmation): the only mode that uploads an IPA, and Sideforge tells the user before it happens, every time. IPAs are never uploaded silently.
-- Every outbound reputation/analysis request is recorded in a visible privacy activity log the user can review and disable entirely.
+- The default posture is **Local Scan**: no IPA ever leaves the device. This is the only mode until the user changes it in Settings → Reputation Providers.
+- **Hash Reputation** (opt-in, Phase 7): only a SHA-256 hash — never the file itself — is sent to whichever provider the user selects (`GuardKit.VirusTotalReputationProvider`/`PrivateServerAnalysisProvider`). Sideforge ships no API key or server of its own; nothing is sent until the user picks a provider.
+- **Deep Analysis** (uploading the actual IPA) is **not implemented as of Phase 7** — deliberately cut rather than shipped without real per-use consent UX and, for the private-server case, a real server to verify the flow against. `ReputationProvider`'s protocol has no upload method at all today, so this isn't a dormant/hidden capability — it doesn't exist in the codebase yet.
+- A visible privacy activity log for outbound reputation requests is not yet implemented; each request is a direct, synchronous call the user themselves triggered by having a provider configured, not a background/silent process.
 
 ## Licensing
 

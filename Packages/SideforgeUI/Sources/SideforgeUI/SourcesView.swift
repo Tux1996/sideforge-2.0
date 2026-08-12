@@ -10,6 +10,11 @@ struct SourcesView: View {
     @State private var sources: [CatalogSource] = []
     @State private var isPresentingAddSheet = false
     @State private var errorMessage: String?
+    /// Populated lazily, only when the user taps "Verify" — checking a signature means a real
+    /// network call (fetching the feed + its `.sig`), so this never runs unsolicited just from
+    /// opening this screen.
+    @State private var verificationStatuses: [String: SourceVerificationStatus] = [:]
+    private let sourceProvider = SideforgeSourceProvider()
 
     var body: some View {
         List {
@@ -32,12 +37,21 @@ struct SourcesView: View {
                             Label(source.kind.displayName, systemImage: source.trust.systemImage)
                                 .font(.caption)
                                 .foregroundStyle(source.trust.color)
+                            if let status = verificationStatuses[source.id] {
+                                Text(status.displayName)
+                                    .font(.caption2)
+                                    .foregroundStyle(status == .signatureMismatch ? .red : .secondary)
+                            }
                         }
                     }
                     .padding(.vertical, 2)
                     .swipeActions {
                         Button("Delete", role: .destructive) {
                             Task { await remove(source) }
+                        }
+                        if source.kind == .sideforgeSource {
+                            Button("Verify") { Task { await verify(source) } }
+                                .tint(.blue)
                         }
                     }
                 }
@@ -85,6 +99,23 @@ struct SourcesView: View {
     private func remove(_ source: CatalogSource) async {
         guard let dependencies else { return }
         try? await dependencies.sourceRepository.removeSource(id: source.id)
+        await reload()
+    }
+
+    /// A verified signature can raise `trust` up to `.verifiedCommunity` — never past it, and
+    /// never automatically to `.official` (that stays a Sideforge-curated allowlist, not
+    /// something a source can grant itself by publishing a valid signature). A mismatch or
+    /// missing signature never downgrades whatever trust the source already had; it only shows
+    /// the status badge above.
+    private func verify(_ source: CatalogSource) async {
+        guard let dependencies else { return }
+        let status = await sourceProvider.verifySource(source)
+        verificationStatuses[source.id] = status
+
+        guard status == .verified, source.trust == .unverified else { return }
+        var elevated = source
+        elevated.trust = .verifiedCommunity
+        try? await dependencies.sourceRepository.addSource(elevated)
         await reload()
     }
 }

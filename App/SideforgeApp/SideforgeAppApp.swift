@@ -62,6 +62,7 @@ final class AppDependencies {
     ])
     let sourceRepository: SourceRepository
     let downloadManager: URLSessionDownloadManager
+    let guardReportStore: GuardReportStore
 
     let uiDependencies: SideforgeDependencies
 
@@ -88,6 +89,18 @@ final class AppDependencies {
 
         sourceRepository = JSONSourceRepository(storage: storage)
         downloadManager = URLSessionDownloadManager(activityStore: activityStore)
+        guardReportStore = GuardReportStore(storage: storage)
+
+        // Bundled starter rules (see `BundledMalwareRules`) are seeded as an ordinary file the
+        // first time `Rules/` is empty — visible, editable, and deletable by the user exactly
+        // like any rule file they add themselves, not invisibly baked into the binary. Never
+        // overwrites: once the directory has anything in it (including if the user deleted the
+        // starter file on purpose), Sideforge leaves it alone.
+        let rulesDirectory = storage.url(for: .rules)
+        if (try? FileManager.default.contentsOfDirectory(atPath: rulesDirectory.path))?.isEmpty == true {
+            let starterFileURL = rulesDirectory.appendingPathComponent(BundledMalwareRules.fileName)
+            try? Data(BundledMalwareRules.json.utf8).write(to: starterFileURL)
+        }
 
         uiDependencies = SideforgeDependencies(
             storage: storage,
@@ -100,7 +113,8 @@ final class AppDependencies {
             catalogRegistry: catalogRegistry,
             installer: installer,
             sourceRepository: sourceRepository,
-            downloadManager: downloadManager
+            downloadManager: downloadManager,
+            guardReportStore: guardReportStore
         )
     }
 }

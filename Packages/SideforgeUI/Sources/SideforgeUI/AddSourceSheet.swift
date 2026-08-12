@@ -12,6 +12,7 @@ struct AddSourceSheet: View {
     @State private var name = ""
     @State private var urlString = ""
     @State private var kind: CatalogSource.Kind = .altSource
+    @State private var publisherPublicKeyBase64 = ""
     @State private var errorMessage: String?
 
     private static let pickableKinds: [CatalogSource.Kind] = [.altSource, .gitHubReleases, .sideforgeSource]
@@ -39,6 +40,17 @@ struct AddSourceSheet: View {
                     Text("Sideforge guesses AltSource vs. GitHub Releases from the URL — pick Sideforge Source explicitly if that's what this is.")
                 }
 
+                if kind == .sideforgeSource {
+                    Section {
+                        TextField("Publisher Public Key (optional)", text: $publisherPublicKeyBase64, axis: .vertical)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .font(.system(.caption, design: .monospaced))
+                    } footer: {
+                        Text("Paste the base64 Ed25519 public key from this source's publisher, the same way you'd add a new host to known_hosts, to enable signature verification. Leave blank to add the source unverified.")
+                    }
+                }
+
                 if let errorMessage {
                     Section {
                         Text(errorMessage).foregroundStyle(.red)
@@ -64,12 +76,14 @@ struct AddSourceSheet: View {
             return
         }
         let displayName = name.trimmingCharacters(in: .whitespaces).isEmpty ? (url.host ?? url.absoluteString) : name
+        let trimmedKey = publisherPublicKeyBase64.trimmingCharacters(in: .whitespacesAndNewlines)
         let source = CatalogSource(
             id: UUID().uuidString,
             name: displayName,
             kind: kind,
             feedURL: url,
-            trust: .unverified
+            trust: .unverified,
+            publisherPublicKeyBase64: kind == .sideforgeSource && !trimmedKey.isEmpty ? trimmedKey : nil
         )
         onAdd(source)
         dismiss()

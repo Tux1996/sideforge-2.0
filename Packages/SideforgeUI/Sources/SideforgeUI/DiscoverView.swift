@@ -171,7 +171,7 @@ struct DiscoverView: View {
             Task {
                 defer { isProcessingImport = false }
                 do {
-                    importedApp = try importIPA(from: pickedURL, dependencies: dependencies)
+                    importedApp = try await importIPA(from: pickedURL, dependencies: dependencies)
                 } catch {
                     importErrorMessage = (error as? any SideforgeError)?.userFacingMessage ?? error.localizedDescription
                 }
@@ -183,10 +183,10 @@ struct DiscoverView: View {
     /// sized test IPAs; moving extraction/inspection off the main thread properly (the way
     /// `ZsignSigningEngine` already hops signing work to a background task) is a real follow-up
     /// once this needs to handle multi-gigabyte archives without hitching the UI.
-    private func importIPA(from pickedURL: URL, dependencies: SideforgeDependencies) throws -> ImportedAppState {
+    private func importIPA(from pickedURL: URL, dependencies: SideforgeDependencies) async throws -> ImportedAppState {
         let didAccess = pickedURL.startAccessingSecurityScopedResource()
         defer { if didAccess { pickedURL.stopAccessingSecurityScopedResource() } }
-        return try IPAImportInspection.inspect(sourceFileURL: pickedURL, dependencies: dependencies)
+        return try await IPAImportInspection.inspect(sourceFileURL: pickedURL, dependencies: dependencies)
     }
 }
 

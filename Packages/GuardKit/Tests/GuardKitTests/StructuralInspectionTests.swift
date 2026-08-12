@@ -104,32 +104,61 @@ struct PlistInspectorTests {
 }
 
 struct StructuralInspectorTests {
-    @Test func producesManifestAndPositiveFindingsWithoutDeclaredHash() throws {
+    @Test func producesManifestAndPositiveFindingsWithoutDeclaredHash() async throws {
         let ipaURL = try Fixture.makeIPA()
         defer { try? FileManager.default.removeItem(at: ipaURL) }
         let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: destination) }
 
-        let result = try StructuralInspector.inspect(ipaAt: ipaURL, extractingTo: destination)
+        let result = try await StructuralInspector.inspect(ipaAt: ipaURL, extractingTo: destination)
 
         #expect(result.manifest.bundleIdentifier == "com.example.apollo")
         #expect(!result.originalSHA256.isEmpty)
         #expect(result.findings.contains { $0.id == "structure.valid-ipa" })
-        #expect(result.findings.contains { $0.id == "structure.rule-based-scan-unavailable" })
+        #expect(result.findings.contains { $0.id == "structure.rule-based-scan-no-rules-loaded" })
         #expect(!result.findings.contains { $0.id == "hash.source-verified" }) // no declared hash supplied
     }
 
-    @Test func flagsIntegrityFailureWhenDeclaredHashMismatches() throws {
+    @Test func flagsIntegrityFailureWhenDeclaredHashMismatches() async throws {
         let ipaURL = try Fixture.makeIPA()
         defer { try? FileManager.default.removeItem(at: ipaURL) }
         let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: destination) }
 
-        let result = try StructuralInspector.inspect(ipaAt: ipaURL, extractingTo: destination, declaredSHA256: "not-the-real-hash")
+        let result = try await StructuralInspector.inspect(ipaAt: ipaURL, extractingTo: destination, declaredSHA256: "not-the-real-hash")
 
         let mismatch = try #require(result.findings.first { $0.id == "hash.source-mismatch" })
         #expect(mismatch.polarity == .negative)
         #expect(mismatch.scoreImpact == -100)
+    }
+
+    @Test func wiredRuleScannerProducesFindingAndAnnouncesRuleCount() async throws {
+        let ipaURL = try Fixture.makeIPA()
+        defer { try? FileManager.default.removeItem(at: ipaURL) }
+        let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: destination) }
+
+        let rule = MalwareRule(
+            id: "test.matches-fixture-executable",
+            title: "Matches fixture executable bytes",
+            severity: .medium,
+            scoreImpact: -10,
+            explanation: "test rule",
+            patterns: [RulePattern(kind: .asciiString, value: "dummy-executable-bytes")],
+            matchRequirement: .all
+        )
+        let scanner = RuleBasedMalwareRuleScanner(rules: [rule])
+
+        let result = try await StructuralInspector.inspect(
+            ipaAt: ipaURL,
+            extractingTo: destination,
+            ruleScanner: scanner,
+            loadedRuleCount: 1
+        )
+
+        #expect(result.findings.contains { $0.id == "test.matches-fixture-executable" })
+        #expect(result.findings.contains { $0.id == "structure.rule-based-scan-ran" })
+        #expect(!result.findings.contains { $0.id == "structure.rule-based-scan-no-rules-loaded" })
     }
 }
 
@@ -137,7 +166,7 @@ struct StructuralInspectorTests {
 /// real fixture IPA — proof this reads real Mach-O/entitlement data end to end, not just the
 /// dummy bytes `Fixture.makeIPA` uses for its structural-only tests above.
 struct StructuralInspectorDeepAnalysisTests {
-    @Test func realCodesignedExecutableProducesMachOAndEntitlementFindings() throws {
+    @Test func realCodesignedExecutableProducesMachOAndEntitlementFindings() async throws {
         let fm = FileManager.default
         let workDir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: workDir, withIntermediateDirectories: true)
@@ -169,7 +198,7 @@ struct StructuralInspectorDeepAnalysisTests {
         let destination = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? fm.removeItem(at: destination) }
 
-        let result = try StructuralInspector.inspect(ipaAt: ipaURL, extractingTo: destination)
+        let result = try await StructuralInspector.inspect(ipaAt: ipaURL, extractingTo: destination)
 
         #expect(!result.isIncomplete)
         #expect(result.entitlements?["get-task-allow"] == "true")

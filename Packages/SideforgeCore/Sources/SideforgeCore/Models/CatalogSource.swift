@@ -30,6 +30,12 @@ public struct CatalogSource: Identifiable, Codable, Sendable, Hashable {
     public var trust: SourceTrust
     public var iconURL: URL?
     public var lastRefreshedAt: Date?
+    /// The publisher's Ed25519 public key (base64), trust-on-first-use — the user pastes this
+    /// when adding a `.sideforgeSource`, the same "known_hosts" model SSH uses, rather than
+    /// auto-fetching a key from the same host being verified (which would provide no real trust
+    /// elevation). `nil` for every other `Kind`, and for a `.sideforgeSource` the user hasn't
+    /// supplied a key for — verification simply can't run without one.
+    public var publisherPublicKeyBase64: String?
 
     public init(
         id: String,
@@ -38,7 +44,8 @@ public struct CatalogSource: Identifiable, Codable, Sendable, Hashable {
         feedURL: URL? = nil,
         trust: SourceTrust,
         iconURL: URL? = nil,
-        lastRefreshedAt: Date? = nil
+        lastRefreshedAt: Date? = nil,
+        publisherPublicKeyBase64: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -47,6 +54,7 @@ public struct CatalogSource: Identifiable, Codable, Sendable, Hashable {
         self.trust = trust
         self.iconURL = iconURL
         self.lastRefreshedAt = lastRefreshedAt
+        self.publisherPublicKeyBase64 = publisherPublicKeyBase64
     }
 
     /// The synthetic source every directly-imported (Files/share-sheet) IPA belongs to.

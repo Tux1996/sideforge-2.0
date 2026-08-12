@@ -39,8 +39,10 @@ public enum StructuralInspector {
     public static func inspect(
         ipaAt ipaURL: URL,
         extractingTo destinationDirectory: URL,
-        declaredSHA256: String? = nil
-    ) throws -> Result {
+        declaredSHA256: String? = nil,
+        ruleScanner: MalwareRuleScanner = NullMalwareRuleScanner(),
+        loadedRuleCount: Int = 0
+    ) async throws -> Result {
         let actualSHA256 = try Hashing.sha256(ofFileAt: ipaURL)
         var findings: [GuardFinding] = []
         if let hashFinding = HashAnalyzer.verifyIntegrity(actualSHA256: actualSHA256, declaredSHA256: declaredSHA256) {
@@ -121,16 +123,37 @@ public enum StructuralInspector {
             )
         }
 
-        findings.append(
-            GuardFinding(
-                id: "structure.rule-based-scan-unavailable",
-                polarity: .informational,
-                severity: .informational,
-                title: "Rule-based malware matching not yet available",
-                explanation: "YARA (or an equivalent rule engine) and reputation/hash-lookup checks aren't implemented yet. This report reflects on-device static analysis only — see SECURITY.md's note on the limits of static analysis.",
-                scoreImpact: 0
+        var ruleFindings: [GuardFinding] = []
+        for binaryURL in binariesForNetworkScan {
+            if let matches = try? await ruleScanner.scan(binaryAt: binaryURL) {
+                ruleFindings.append(contentsOf: matches)
+            }
+        }
+        findings.append(contentsOf: mergeRuleFindings(ruleFindings))
+
+        if loadedRuleCount > 0 {
+            findings.append(
+                GuardFinding(
+                    id: "structure.rule-based-scan-ran",
+                    polarity: .informational,
+                    severity: .informational,
+                    title: "Checked against \(loadedRuleCount) rule\(loadedRuleCount == 1 ? "" : "s")",
+                    explanation: "Sideforge's rule-based scanner (YARA-inspired, not YARA-compatible — see SECURITY.md) checked this app's binaries against \(loadedRuleCount) loaded rule\(loadedRuleCount == 1 ? "" : "s"). This is separate from reputation/hash-lookup checks, which are opt-in — see Settings.",
+                    scoreImpact: 0
+                )
             )
-        )
+        } else {
+            findings.append(
+                GuardFinding(
+                    id: "structure.rule-based-scan-no-rules-loaded",
+                    polarity: .informational,
+                    severity: .informational,
+                    title: "No malware detection rules loaded",
+                    explanation: "No rule files are loaded, so no rule-based matching ran. This report reflects structural analysis only — import a rule file in Settings to enable this. See SECURITY.md's note on the limits of static analysis either way.",
+                    scoreImpact: 0
+                )
+            )
+        }
 
         return Result(
             manifest: manifest,
@@ -258,6 +281,28 @@ public enum StructuralInspector {
                 )
             )
         }
+    }
+
+    /// Rule matches are scanned per-binary (main executable, each framework/dylib), so the same
+    /// rule can legitimately fire more than once across a bundle — folded into one finding per
+    /// rule id here, with every matching file named in `affectedFile`, the same "one finding,
+    /// not one per occurrence" shape `mergeIndicators` already uses for network indicators.
+    private static func mergeRuleFindings(_ findings: [GuardFinding]) -> [GuardFinding] {
+        var merged: [String: GuardFinding] = [:]
+        var affectedFilesByID: [String: [String]] = [:]
+        for finding in findings {
+            if let affectedFile = finding.affectedFile {
+                affectedFilesByID[finding.id, default: []].append(affectedFile)
+            }
+            merged[finding.id] = finding
+        }
+        return merged.map { id, finding in
+            var combined = finding
+            if let files = affectedFilesByID[id], !files.isEmpty {
+                combined.affectedFile = files.sorted().joined(separator: ", ")
+            }
+            return combined
+        }.sorted { $0.id < $1.id }
     }
 
     private static func mergeIndicators(_ lists: [[NetworkIndicator]]) -> [NetworkIndicator] {

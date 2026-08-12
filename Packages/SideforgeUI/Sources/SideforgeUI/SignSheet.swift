@@ -27,6 +27,9 @@ struct SignSheet: View {
     @State private var isSigning = false
     @State private var errorMessage: String?
     @State private var didSignSuccessfully = false
+    @State private var existingEntry: LibraryEntry?
+    @State private var pendingSecurityDiff: GuardReportDiff?
+    @State private var isShowingSecurityDiff = false
 
     // Basic overrides (spec item 23)
     @State private var bundleIdentifierOverride = ""
@@ -153,6 +156,19 @@ struct SignSheet: View {
             }
             .task { await loadDefaults() }
             .sensoryFeedback(.success, trigger: didSignSuccessfully)
+            .sheet(isPresented: $isShowingSecurityDiff) {
+                if let pendingSecurityDiff {
+                    SecurityDiffView(
+                        appDisplayName: state.manifest.displayName,
+                        diff: pendingSecurityDiff,
+                        onContinue: {
+                            isShowingSecurityDiff = false
+                            Task { await performSign() }
+                        },
+                        onCancel: { isShowingSecurityDiff = false }
+                    )
+                }
+            }
         }
     }
 
@@ -167,7 +183,28 @@ struct SignSheet: View {
         if !certificates.isEmpty { isAdHoc = false }
     }
 
+    /// Entry point for the "Sign" button. Checks whether this app is already in the Library
+    /// (i.e. this is signing an *update*, not a first install) and, if the fresh Guard scan
+    /// differs from the report saved for whatever's currently installed, shows the Security Diff
+    /// interstitial before committing to signing — `performSign()` only runs directly when
+    /// there's nothing new to review.
     private func sign() async {
+        existingEntry = try? dependencies.libraryRepository.fetch(bundleIdentifier: state.manifest.bundleIdentifier)
+
+        if let existingEntry, let priorPath = existingEntry.installedGuardReportPath,
+           let priorReport = dependencies.guardReportStore.load(relativePath: priorPath) {
+            let diff = GuardReportDiff.compute(previous: priorReport, current: state.report)
+            if !diff.isEmpty {
+                pendingSecurityDiff = diff
+                isShowingSecurityDiff = true
+                return
+            }
+        }
+
+        await performSign()
+    }
+
+    private func performSign() async {
         isSigning = true
         defer { isSigning = false }
 
@@ -181,19 +218,24 @@ struct SignSheet: View {
 
             let selectedCertificate = certificates.first { $0.id == selectedCertificateID }
             let selectedProfile = profiles.first { $0.id == selectedProfileID }
-            let entry = LibraryEntry(
-                id: state.manifest.bundleIdentifier,
-                name: state.manifest.displayName,
-                bundleIdentifier: state.manifest.bundleIdentifier,
-                availableVersion: state.manifest.version,
-                originalIPAPath: state.originalIPAURL.path,
-                originalSHA256: state.originalSHA256,
-                signedIPAPath: output.signedIPAURL.path,
-                signedSHA256: output.signedSHA256,
-                signingIdentityName: isAdHoc ? "Ad-Hoc" : selectedCertificate?.displayName,
-                provisioningProfileName: selectedProfile?.name,
-                signedAt: .now
-            )
+
+            // Re-signing an app already in the Library must update that same row, not insert a
+            // second one — `LibraryEntry.id` is unique-constrained on the bundle identifier, so
+            // constructing a brand-new instance here would conflict with the existing row rather
+            // than replacing it. `existingEntry` is the same SwiftData-managed reference `sign()`
+            // already fetched; mutating it in place and re-inserting the same object is a legal,
+            // idempotent no-op against `modelContext.insert` and simply persists the mutations.
+            let entry = existingEntry ?? LibraryEntry(id: state.manifest.bundleIdentifier, name: state.manifest.displayName, bundleIdentifier: state.manifest.bundleIdentifier)
+            entry.name = state.manifest.displayName
+            entry.availableVersion = state.manifest.version
+            entry.originalIPAPath = state.originalIPAURL.path
+            entry.originalSHA256 = state.originalSHA256
+            entry.signedIPAPath = output.signedIPAURL.path
+            entry.signedSHA256 = output.signedSHA256
+            entry.signingIdentityName = isAdHoc ? "Ad-Hoc" : selectedCertificate?.displayName
+            entry.provisioningProfileName = selectedProfile?.name
+            entry.signedAt = .now
+            entry.installedGuardReportPath = try? dependencies.guardReportStore.save(state.report, forSHA256: output.signedSHA256)
             try dependencies.libraryRepository.insert(entry)
 
             didSignSuccessfully = true

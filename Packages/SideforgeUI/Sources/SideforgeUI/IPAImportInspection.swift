@@ -9,7 +9,12 @@ import SideforgeCore
 /// that's already inside Sideforge's own sandbox (a fresh download) doesn't need it, but one
 /// handed over by the Files picker does.
 enum IPAImportInspection {
-    static func inspect(sourceFileURL: URL, dependencies: SideforgeDependencies) throws -> ImportedAppState {
+    /// `@MainActor`, matching `SideforgeDependencies`' own doc comment: it isn't `Sendable` and
+    /// is only ever constructed at the composition root and read from SwiftUI view bodies, both
+    /// already main-actor-isolated. Without this, passing it across the `async` call from a
+    /// nonisolated `static func` is a real data-race risk the compiler correctly flags.
+    @MainActor
+    static func inspect(sourceFileURL: URL, dependencies: SideforgeDependencies) async throws -> ImportedAppState {
         let destinationURL = dependencies.storage.url(for: .originals).appendingPathComponent(sourceFileURL.lastPathComponent)
         if FileManager.default.fileExists(atPath: destinationURL.path) {
             try FileManager.default.removeItem(at: destinationURL)
@@ -17,7 +22,19 @@ enum IPAImportInspection {
         try FileManager.default.copyItem(at: sourceFileURL, to: destinationURL)
 
         let workspace = try dependencies.storage.makeTemporaryWorkspace()
-        let result = try StructuralInspector.inspect(ipaAt: destinationURL, extractingTo: workspace)
+
+        // Loaded fresh from disk on every inspection rather than cached anywhere — `Rules/` is
+        // the single source of truth, so a rule file the user just imported in Settings takes
+        // effect on the very next scan without needing any cache-invalidation machinery.
+        let ruleLoadResult = RuleFileLoader.loadRules(from: dependencies.storage.url(for: .rules))
+        let ruleScanner = RuleBasedMalwareRuleScanner(rules: ruleLoadResult.rules)
+
+        let result = try await StructuralInspector.inspect(
+            ipaAt: destinationURL,
+            extractingTo: workspace,
+            ruleScanner: ruleScanner,
+            loadedRuleCount: ruleLoadResult.rules.count
+        )
         let report = RuleBasedRiskEngine().evaluate(findings: result.findings, isIncomplete: result.isIncomplete)
 
         return ImportedAppState(

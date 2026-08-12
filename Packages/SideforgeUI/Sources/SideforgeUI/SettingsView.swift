@@ -108,6 +108,10 @@ struct SettingsView: View {
                     InstallationSettingsView()
                 case .sources:
                     SourcesView()
+                case .reputationProviders:
+                    ReputationProvidersView()
+                case .security:
+                    SecurityRulesView()
                 case .about:
                     AboutView()
                 case .openSourceLicenses:
