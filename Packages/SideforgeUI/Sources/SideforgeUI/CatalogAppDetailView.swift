@@ -1,0 +1,117 @@
+import CatalogKit
+import SideforgeCore
+import SwiftUI
+
+/// A catalog app's detail screen — minimal/functional per Phase 2–4's UI bar (Phase 6 owns
+/// premium layout). Download drives `DownloadManager`, then runs the result through the exact
+/// same `IPAImportInspection`/`ImportedAppView`/`SignSheet` flow a local file import uses — no
+/// separate signing/inspection path for catalog-sourced apps.
+struct CatalogAppDetailView: View {
+    let app: CatalogApp
+
+    @Environment(\.sideforgeDependencies) private var dependencies
+    @State private var isDownloading = false
+    @State private var downloadProgress: Double?
+    @State private var importedApp: ImportedAppState?
+    @State private var errorMessage: String?
+
+    var body: some View {
+        List {
+            Section {
+                if let developerName = app.developerName {
+                    LabeledContent("Developer", value: developerName)
+                }
+                if let version = app.version {
+                    LabeledContent("Version", value: version)
+                }
+                LabeledContent("Source", value: app.source.name)
+            }
+
+            if let summary = app.summary, !summary.isEmpty {
+                Section("Description") {
+                    Text(summary)
+                }
+            }
+
+            if let releaseNotes = app.releaseNotes, !releaseNotes.isEmpty {
+                Section("Release Notes") {
+                    Text(releaseNotes)
+                }
+            }
+
+            Section {
+                Button(action: startDownload) {
+                    if isDownloading {
+                        HStack {
+                            ProgressView(value: downloadProgress)
+                            Text(downloadProgress.map { "\(Int($0 * 100))%" } ?? "Downloading…")
+                        }
+                    } else {
+                        Text("Download")
+                    }
+                }
+                .disabled(isDownloading)
+            }
+
+            if let errorMessage {
+                Section {
+                    Text(errorMessage).foregroundStyle(.red)
+                }
+            }
+        }
+        .navigationTitle(app.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $importedApp) { state in
+            ImportedAppView(state: state)
+        }
+    }
+
+    private func startDownload() {
+        Task { await download() }
+    }
+
+    private func download() async {
+        guard let dependencies else { return }
+        isDownloading = true
+        downloadProgress = nil
+        defer { isDownloading = false }
+
+        let stagingDirectory = dependencies.storage.url(for: .cache).appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let destinationURL = stagingDirectory.appendingPathComponent(app.downloadURL.lastPathComponent)
+        do {
+            try FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+        } catch {
+            errorMessage = error.localizedDescription
+            return
+        }
+        defer { try? FileManager.default.removeItem(at: stagingDirectory) }
+
+        let taskID = await dependencies.downloadManager.enqueue(
+            sourceURL: app.downloadURL,
+            destinationURL: destinationURL,
+            expectedSHA256: app.declaredSHA256
+        )
+
+        // No completion callback exists on `DownloadManager` — progress is delivered by mutating
+        // the polled `DownloadTask`, so waiting for a terminal state means polling it, same as
+        // the equivalent test helper in `DownloadKitTests`.
+        while true {
+            guard let task = await dependencies.downloadManager.task(for: taskID) else { break }
+            downloadProgress = task.fractionCompleted
+
+            if task.state == .downloaded {
+                do {
+                    importedApp = try IPAImportInspection.inspect(sourceFileURL: destinationURL, dependencies: dependencies)
+                } catch {
+                    errorMessage = (error as? any SideforgeError)?.userFacingMessage ?? error.localizedDescription
+                }
+                return
+            }
+            if task.state == .failed {
+                errorMessage = "The download failed."
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+    }
+}

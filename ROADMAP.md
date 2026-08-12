@@ -67,9 +67,17 @@ A real `ManifestInstaller` (see ARCHITECTURE.md for the full design): `InstallKi
 
 **Real, unresolved verification gap, stated plainly**: neither the OTA app-install handoff nor the trust-profile install can be exercised end-to-end in the iOS Simulator — there's no OS-level installer daemon or profile-install UI there. `InstallKit`'s test suite (12 tests) proves every component correct in isolation, including a real TLS round-trip and the exact `application/x-apple-aspen-config` content-type Safari requires; whether a real device's Settings app and OTA installer actually complete on tapping through is something only a user on real hardware can confirm.
 
-## Phase 5 — Catalog
+## Phase 5 — Catalog ✅
 
-AltSource parsing, GitHub Releases scanning, direct-URL import, Sideforge Source spec, source management UI, search.
+Real `SourceProvider`s replacing Phase 1's `UnimplementedSourceProvider` stubs, all schema-verified live before implementing rather than assumed: `AltSourceProvider` (real AltSource JSON, both the current `versions[]`-array format and the still-common legacy flat-fields format), `GitHubReleasesSourceProvider` (real GitHub Releases API scanning for `.ipa` assets), `SideforgeSourceProvider` (Sideforge's own format, reusing AltSource's per-app shape — unsigned in this phase, real signature verification is Phase 7's "cryptographically signed Sideforge Sources"). `JSONSourceRepository` persists added sources; `URLSessionDownloadManager` (`DownloadKit`) is the first real `DownloadManager` — real progress, real SHA-256 verification against a source's declared checksum, foreground-only (see below). `SideforgeUI`'s Discover screen aggregates every source into one searchable list; a new `CatalogAppDetailView` downloads and feeds the result through the same `IPAImportInspection` → Guard → Sign pipeline a local file import already used — no separate code path for catalog-sourced apps.
+
+**Two real, non-obvious things found and fixed while building this, not assumed away:**
+- The obvious way to write a "skip malformed array entries" JSON decoder (`try? container.decode(...)` in a `while !container.isAtEnd` loop) infinite-loops — confirmed empirically that `JSONDecoder`'s unkeyed container doesn't advance its cursor when `decode` throws. `LenientArray`'s fix wraps each element in a decoder that never itself throws (catching the error internally), which is what actually advances the cursor.
+- AltStore's own documentation says a `versions[]` entry's release-notes key is `versionDescription` — a live, real, currently-used source (`apps.sidestore.io`) uses `localizedDescription` there instead. `AltSourceFeed` accepts both rather than trusting the documented name alone.
+
+**Deliberately not done in Phase 5**: GitHub API authentication (unauthenticated calls are capped at 60/hour — a real, currently-unaddressed limitation); true OS-level background downloads (`URLSessionConfiguration.background` needs `UIApplicationDelegateAdaptor`/`handleEventsForBackgroundURLSession` wiring whose correctness can't be verified in this environment, so `URLSessionDownloadManager` is foreground-only, documented as such rather than shipped unverified); Sideforge Source signature verification (Phase 7).
+
+**Verified live, not just via automated tests**: added a real GitHub Releases source (`LiveContainer/LiveContainer`) in the Simulator, confirmed Discover listed real live release data, downloaded a real ~35MB `.ipa` end-to-end, and watched it flow automatically into the existing Guard structural analysis (real bundle identifier, SHA-256, and a real 85/100 risk score) — unlike Phase 4's install flow, this entire vertical slice is fully exercisable in the Simulator.
 
 ## Phase 6 — Premium UI
 

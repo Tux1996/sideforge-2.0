@@ -56,10 +56,12 @@ final class AppDependencies {
 
     let catalogRegistry = CatalogRegistry(providers: [
         DirectIPASourceProvider(),
-        UnimplementedSourceProvider(sourceKind: .altSource),
-        UnimplementedSourceProvider(sourceKind: .gitHubReleases),
-        UnimplementedSourceProvider(sourceKind: .sideforgeSource),
+        AltSourceProvider(),
+        GitHubReleasesSourceProvider(),
+        SideforgeSourceProvider(),
     ])
+    let sourceRepository: SourceRepository
+    let downloadManager: URLSessionDownloadManager
 
     let uiDependencies: SideforgeDependencies
 
@@ -84,6 +86,9 @@ final class AppDependencies {
         modelContainer = try! ModelContainer(for: LibraryEntry.self)
         libraryRepository = SwiftDataLibraryRepository(modelContext: modelContainer.mainContext)
 
+        sourceRepository = JSONSourceRepository(storage: storage)
+        downloadManager = URLSessionDownloadManager(activityStore: activityStore)
+
         uiDependencies = SideforgeDependencies(
             storage: storage,
             credentialStore: credentialStore,
@@ -93,7 +98,9 @@ final class AppDependencies {
             signingPipeline: signingPipeline,
             libraryRepository: libraryRepository,
             catalogRegistry: catalogRegistry,
-            installer: installer
+            installer: installer,
+            sourceRepository: sourceRepository,
+            downloadManager: downloadManager
         )
     }
 }

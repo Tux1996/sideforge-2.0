@@ -81,6 +81,8 @@ struct SettingsView: View {
                     ProvisioningProfilesView()
                 case .installation:
                     InstallationSettingsView()
+                case .sources:
+                    SourcesView()
                 default:
                     SettingsSectionPlaceholder(section: section.rawValue, implementingPhase: section.implementingPhase)
                 }

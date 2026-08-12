@@ -11,6 +11,16 @@ public struct CatalogSource: Identifiable, Codable, Sendable, Hashable {
         case directIPA
         case localImport
         case sideforgeSource
+
+        public var displayName: String {
+            switch self {
+            case .altSource: "AltSource"
+            case .gitHubReleases: "GitHub Releases"
+            case .directIPA: "Direct IPA"
+            case .localImport: "Local Import"
+            case .sideforgeSource: "Sideforge Source"
+            }
+        }
     }
 
     public let id: String

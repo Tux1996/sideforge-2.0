@@ -1,12 +1,13 @@
-import GuardKit
+import CatalogKit
 import SideforgeCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The unified application catalog — spec item 30/20. Featured/Recently Updated/Popular/Sources
-/// sections land in Phase 6 once `CatalogKit`'s providers actually fetch something (Phase 5).
-/// "Import IPA" is real, though — spec item 46's first working milestone starts here: pick a
-/// file, hash it, run Phase 2's structural Guard inspection, and offer to sign it.
+/// The unified application catalog — spec item 30/20. Real as of Phase 5: loads the sources the
+/// user added (Settings → Sources), fetches each via `CatalogRegistry`, and shows one searchable,
+/// aggregated list. A source that fails to fetch (bad feed, network error) shows an inline note
+/// rather than blanking the whole screen — one broken source shouldn't hide every other app.
+/// "Import IPA" is still real too — spec item 46's first working milestone.
 struct DiscoverView: View {
     @Environment(\.sideforgeDependencies) private var dependencies
     @State private var isImporting = false
@@ -14,32 +15,106 @@ struct DiscoverView: View {
     @State private var importedApp: ImportedAppState?
     @State private var importErrorMessage: String?
 
+    @State private var sources: [CatalogSource] = []
+    @State private var apps: [CatalogApp] = []
+    @State private var sourceErrorMessages: [String: String] = [:]
+    @State private var isLoadingCatalog = false
+    @State private var isPresentingAddSource = false
+    @State private var searchText = ""
+
     private static let ipaContentType = UTType(filenameExtension: "ipa") ?? .data
+
+    private var filteredApps: [CatalogApp] {
+        guard !searchText.isEmpty else { return apps }
+        return apps.filter {
+            $0.name.localizedCaseInsensitiveContains(searchText)
+                || ($0.developerName?.localizedCaseInsensitiveContains(searchText) ?? false)
+        }
+    }
 
     var body: some View {
         NavigationStack {
-            ContentUnavailableView {
-                Label("No Sources Added", systemImage: "safari")
-            } description: {
-                Text("Add a source or import an IPA directly to start browsing apps.")
-            } actions: {
-                Button("Add Source") {
-                    // Source management UI lands in Phase 5 (CatalogKit) / Phase 6 (UI).
+            Group {
+                if sources.isEmpty && !isLoadingCatalog {
+                    ContentUnavailableView {
+                        Label("No Sources Added", systemImage: "safari")
+                    } description: {
+                        Text("Add a source or import an IPA directly to start browsing apps.")
+                    } actions: {
+                        Button("Add Source") { isPresentingAddSource = true }
+                        Button("Import IPA") { isImporting = true }
+                            .disabled(isProcessingImport)
+                    }
+                } else {
+                    List {
+                        if !sourceErrorMessages.isEmpty {
+                            Section {
+                                ForEach(sources.filter { sourceErrorMessages[$0.id] != nil }) { source in
+                                    Label("\(source.name): \(sourceErrorMessages[source.id] ?? "")", systemImage: "exclamationmark.triangle")
+                                        .font(.caption)
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                        }
+                        ForEach(filteredApps) { app in
+                            NavigationLink(value: app) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(app.name).font(.headline)
+                                    if let developerName = app.developerName {
+                                        Text(developerName).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                            }
+                        }
+                    }
+                    .searchable(text: $searchText)
+                    .refreshable { await loadCatalog() }
+                    .overlay {
+                        if filteredApps.isEmpty && !isLoadingCatalog {
+                            ContentUnavailableView.search(text: searchText)
+                        }
+                    }
                 }
-                Button("Import IPA") {
-                    isImporting = true
-                }
-                .disabled(isProcessingImport)
             }
             .overlay {
                 if isProcessingImport {
                     ProgressView("Inspecting…")
+                } else if isLoadingCatalog && apps.isEmpty {
+                    ProgressView("Loading…")
                 }
             }
             .navigationTitle("Discover")
+            .toolbar {
+                if !sources.isEmpty {
+                    ToolbarItem {
+                        Button {
+                            isPresentingAddSource = true
+                        } label: {
+                            Label("Add Source", systemImage: "plus")
+                        }
+                    }
+                    ToolbarItem {
+                        Button {
+                            isImporting = true
+                        } label: {
+                            Label("Import IPA", systemImage: "square.and.arrow.down")
+                        }
+                        .disabled(isProcessingImport)
+                    }
+                }
+            }
             .fileImporter(isPresented: $isImporting, allowedContentTypes: [Self.ipaContentType], onCompletion: handleImportResult)
+            .sheet(isPresented: $isPresentingAddSource) {
+                AddSourceSheet { source in
+                    Task { await addSource(source) }
+                }
+            }
             .navigationDestination(item: $importedApp) { state in
                 ImportedAppView(state: state)
+            }
+            .navigationDestination(for: CatalogApp.self) { app in
+                CatalogAppDetailView(app: app)
             }
             .alert(
                 "Import Failed",
@@ -52,7 +127,35 @@ struct DiscoverView: View {
             } message: {
                 Text(importErrorMessage ?? "")
             }
+            .task { await loadCatalog() }
         }
+    }
+
+    private func loadCatalog() async {
+        guard let dependencies else { return }
+        isLoadingCatalog = true
+        defer { isLoadingCatalog = false }
+
+        let loadedSources = (try? await dependencies.sourceRepository.sources()) ?? []
+        sources = loadedSources
+
+        var aggregatedApps: [CatalogApp] = []
+        var errors: [String: String] = [:]
+        for source in loadedSources {
+            do {
+                aggregatedApps.append(contentsOf: try await dependencies.catalogRegistry.apps(for: source))
+            } catch {
+                errors[source.id] = (error as? any SideforgeError)?.userFacingMessage ?? error.localizedDescription
+            }
+        }
+        apps = aggregatedApps
+        sourceErrorMessages = errors
+    }
+
+    private func addSource(_ source: CatalogSource) async {
+        guard let dependencies else { return }
+        try? await dependencies.sourceRepository.addSource(source)
+        await loadCatalog()
     }
 
     private func handleImportResult(_ result: Result<URL, Error>) {
@@ -80,27 +183,7 @@ struct DiscoverView: View {
     private func importIPA(from pickedURL: URL, dependencies: SideforgeDependencies) throws -> ImportedAppState {
         let didAccess = pickedURL.startAccessingSecurityScopedResource()
         defer { if didAccess { pickedURL.stopAccessingSecurityScopedResource() } }
-
-        let destinationURL = dependencies.storage.url(for: .originals).appendingPathComponent(pickedURL.lastPathComponent)
-        if FileManager.default.fileExists(atPath: destinationURL.path) {
-            try FileManager.default.removeItem(at: destinationURL)
-        }
-        try FileManager.default.copyItem(at: pickedURL, to: destinationURL)
-
-        let workspace = try dependencies.storage.makeTemporaryWorkspace()
-        let result = try StructuralInspector.inspect(ipaAt: destinationURL, extractingTo: workspace)
-        let report = RuleBasedRiskEngine().evaluate(findings: result.findings, isIncomplete: result.isIncomplete)
-
-        return ImportedAppState(
-            originalIPAURL: destinationURL,
-            manifest: result.manifest,
-            originalSHA256: result.originalSHA256,
-            report: report,
-            permissions: result.permissions,
-            frameworks: result.frameworks,
-            networkIndicators: result.networkIndicators,
-            entitlements: result.entitlements
-        )
+        return try IPAImportInspection.inspect(sourceFileURL: pickedURL, dependencies: dependencies)
     }
 }
 

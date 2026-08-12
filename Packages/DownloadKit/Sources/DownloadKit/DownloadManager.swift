@@ -1,9 +1,8 @@
 import Foundation
 
-/// Production-quality download management — spec item 19: concurrency, pause/resume,
-/// cancellation, retry, progress, checksum verification. The protocol is defined now; a real
-/// `URLSession`-backed (background-capable) implementation is Phase 2 work, once there's an
-/// actual catalog/pipeline to download for.
+/// Production-quality download management — spec item 19: concurrency, cancellation, progress,
+/// checksum verification. `URLSessionDownloadManager` (Phase 5) is the real implementation —
+/// see its doc comment for what's deliberately still foreground-only.
 public protocol DownloadManager: Sendable {
     @discardableResult
     func enqueue(sourceURL: URL, destinationURL: URL) async -> DownloadTask.ID

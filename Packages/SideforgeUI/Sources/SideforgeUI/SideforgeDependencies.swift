@@ -1,4 +1,5 @@
 import CatalogKit
+import DownloadKit
 import InstallKit
 import SideforgeCore
 import SigningKit
@@ -28,6 +29,12 @@ public struct SideforgeDependencies {
     /// each generate their own leaf certificate under the *same* default Keychain tags and
     /// invalidate each other's.
     public let installer: ManifestInstaller
+    public let sourceRepository: SourceRepository
+    /// Concrete, same "expose the concrete type when the protocol doesn't cover what the UI
+    /// needs" reasoning as `installer` above — `DownloadManager`'s protocol stays source-
+    /// agnostic, but `CatalogAppDetailView` needs the checksum-verifying overload that's only on
+    /// `URLSessionDownloadManager` itself.
+    public let downloadManager: URLSessionDownloadManager
 
     public init(
         storage: SideforgeStorage,
@@ -38,7 +45,9 @@ public struct SideforgeDependencies {
         signingPipeline: SigningPipeline,
         libraryRepository: LibraryRepository,
         catalogRegistry: CatalogRegistry,
-        installer: ManifestInstaller
+        installer: ManifestInstaller,
+        sourceRepository: SourceRepository,
+        downloadManager: URLSessionDownloadManager
     ) {
         self.storage = storage
         self.credentialStore = credentialStore
@@ -49,6 +58,8 @@ public struct SideforgeDependencies {
         self.libraryRepository = libraryRepository
         self.catalogRegistry = catalogRegistry
         self.installer = installer
+        self.sourceRepository = sourceRepository
+        self.downloadManager = downloadManager
     }
 }
 
