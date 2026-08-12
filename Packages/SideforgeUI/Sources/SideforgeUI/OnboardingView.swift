@@ -25,13 +25,13 @@ struct OnboardingView: View {
         ),
         Page(
             systemImage: "shield.lefthalf.filled",
-            tint: .teal,
+            tint: .hotMetal,
             title: "Sideforge Guard",
             body: "Every app gets a local, explainable risk report before you sign or install it. Sideforge never says an app is \"safe\" — static analysis has real limits, and every finding shows the evidence behind it."
         ),
         Page(
             systemImage: "checkmark.seal.fill",
-            tint: .indigo,
+            tint: .forgeGlow,
             title: "Your Certificates, Your Device",
             body: "Sign with your own Apple Developer certificate, or ad-hoc with none at all, then install over a local, on-device connection. Sideforge is sideload-only, built for iOS as it actually works today."
         ),
