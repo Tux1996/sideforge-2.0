@@ -8,6 +8,9 @@ public struct SideforgeRootView: View {
     private let activityStore: ActivityStore
     private let dependencies: SideforgeDependencies
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
+    /// Shown once per cold launch (not persisted) — unlike `hasCompletedOnboarding`, the splash
+    /// is a launch moment, not a one-time-ever flow.
+    @State private var isShowingSplash = true
 
     public init(activityStore: ActivityStore, dependencies: SideforgeDependencies) {
         self.activityStore = activityStore
@@ -16,7 +19,14 @@ public struct SideforgeRootView: View {
 
     public var body: some View {
         Group {
-            if hasCompletedOnboarding {
+            if isShowingSplash {
+                SplashView {
+                    withAnimation(.easeInOut(duration: 0.3)) {
+                        isShowingSplash = false
+                    }
+                }
+                .transition(.opacity)
+            } else if hasCompletedOnboarding {
                 // iOS 17-compatible `tabItem` API. The newer `Tab(_:systemImage:)` builder needs
                 // iOS 18 — worth revisiting once the deployment target moves past 17.
                 TabView {
@@ -29,10 +39,12 @@ public struct SideforgeRootView: View {
                     SettingsView()
                         .tabItem { Label("Settings", systemImage: "gearshape") }
                 }
+                .transition(.opacity)
             } else {
                 OnboardingView {
                     hasCompletedOnboarding = true
                 }
+                .transition(.opacity)
             }
         }
         .environment(activityStore)
