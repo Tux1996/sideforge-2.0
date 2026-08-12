@@ -1,3 +1,4 @@
+import GuardKit
 import SideforgeCore
 import SigningKit
 import SwiftUI
@@ -124,10 +125,32 @@ struct SignSheet: View {
             try dependencies.libraryRepository.insert(entry)
 
             dismiss()
-            onSuccess("Signed \(state.manifest.displayName). Installing isn't available yet — see Settings → Installation.")
+            onSuccess(successMessage(displayName: state.manifest.displayName, entitlementDiff: output.entitlementDiff))
         } catch {
             errorMessage = (error as? any SideforgeError)?.userFacingMessage ?? error.localizedDescription
         }
+    }
+
+    /// Summarizes the entitlement diff (spec item 10) rather than just saying "Signed" — added/
+    /// removed/changed counts, when there's a diff to report at all.
+    private func successMessage(displayName: String, entitlementDiff: EntitlementDiff?) -> String {
+        var message = "Signed \(displayName). Installing isn't available yet — see Settings → Installation."
+        guard let entitlementDiff else { return message }
+
+        let changed = entitlementDiff.entries.filter { $0.changeKind != .unchanged }
+        guard !changed.isEmpty else { return message }
+
+        let added = changed.filter { $0.changeKind == .added }.count
+        let removed = changed.filter { $0.changeKind == .removed }.count
+        let modified = changed.filter { $0.changeKind == .changed }.count
+
+        var parts: [String] = []
+        if added > 0 { parts.append("\(added) added") }
+        if removed > 0 { parts.append("\(removed) removed") }
+        if modified > 0 { parts.append("\(modified) changed") }
+
+        message += "\n\nEntitlements: " + parts.joined(separator: ", ") + "."
+        return message
     }
 
     private func buildConfiguration() async throws -> SigningConfiguration {

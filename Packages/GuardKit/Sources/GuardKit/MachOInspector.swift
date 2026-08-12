@@ -57,7 +57,10 @@ public enum MachOInspector {
         return architectureName(cpuType: cpuType, cpuSubtype: cpuSubtype)
     }
 
-    private static func architectureName(cpuType: UInt32, cpuSubtype: UInt32) -> String {
+    // `internal` (not `private`) so MachOLoadCommands.swift's extension of this type — in a
+    // separate file, per Swift's file-scoped `private` — can reuse these small helpers instead
+    // of duplicating them.
+    static func architectureName(cpuType: UInt32, cpuSubtype: UInt32) -> String {
         switch cpuType {
         case cpuTypeARM64:
             return cpuSubtype == 2 ? "arm64e" : "arm64"
@@ -72,7 +75,7 @@ public enum MachOInspector {
         }
     }
 
-    private static func readUInt32(_ data: Data, at offset: Int = 0, bigEndian: Bool) -> UInt32 {
+    static func readUInt32(_ data: Data, at offset: Int = 0, bigEndian: Bool) -> UInt32 {
         let base = data.startIndex + offset
         let bytes = (0..<4).map { UInt32(data[base + $0]) }
         return bigEndian

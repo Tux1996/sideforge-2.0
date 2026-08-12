@@ -6,14 +6,11 @@ import SideforgeCore
 /// reporting progress to `ActivityStore` at each step (spec item 33). Never overwrites
 /// `Originals/` — the signed result always lands in `Signed/`, a new file.
 ///
-/// **Scope note**: this does not yet call `EntitlementManager` to compute or apply an
-/// entitlement diff (spec item 10). Doing that correctly needs the *original* app's real
-/// entitlement values, not just which keys its embedded provisioning profile lists — that
-/// requires parsing the code signature's embedded entitlements blob from the Mach-O itself,
-/// which is Phase 3 (`GuardKit`'s Mach-O/entitlement analysis) work. Forcing an empty
-/// entitlements file onto the signer in the meantime would actively break signed apps, so
-/// `SigningConfiguration.entitlementsFilePath` is left under full caller control (nil by
-/// default) rather than pretending to compute one now.
+/// Computes a real entitlement diff (spec item 10) by extracting entitlements from the code
+/// signature both before and after signing via `GuardKit.EntitlementsExtractor` — the piece
+/// Phase 2 deliberately deferred because it needed real Mach-O entitlement-blob parsing, which
+/// didn't exist yet. `entitlementDiff` is `nil` only when neither side has any entitlements to
+/// compare (e.g. an unsigned original and an ad-hoc sign with no entitlements file).
 public actor SigningPipeline {
     public struct Failure: SideforgeError {
         public let userFacingMessage: String
@@ -25,14 +22,22 @@ public actor SigningPipeline {
         public let signedSHA256: String
         public let verification: SignatureVerification
         public let warnings: [String]
+        public let entitlementDiff: EntitlementDiff?
     }
 
     private let signingEngine: AppSigningEngine
+    private let entitlementManager: EntitlementManager
     private let storage: SideforgeStorage
     private let activityStore: ActivityStore?
 
-    public init(signingEngine: AppSigningEngine, storage: SideforgeStorage, activityStore: ActivityStore? = nil) {
+    public init(
+        signingEngine: AppSigningEngine,
+        entitlementManager: EntitlementManager = DefaultEntitlementManager(),
+        storage: SideforgeStorage,
+        activityStore: ActivityStore? = nil
+    ) {
         self.signingEngine = signingEngine
+        self.entitlementManager = entitlementManager
         self.storage = storage
         self.activityStore = activityStore
     }
@@ -52,6 +57,10 @@ public actor SigningPipeline {
             defer { try? FileManager.default.removeItem(at: workspace) }
 
             let extraction = try ArchiveInspector.extractApplicationBundle(fromIPAAt: originalIPAURL, to: workspace)
+            // Reuses `ZsignSigningEngine`'s CFBundleExecutable lookup — a plain Info.plist
+            // read with no Zsign-specific behavior, not worth a second implementation.
+            let executableURL = try ZsignSigningEngine.mainExecutableURL(inAppBundle: extraction.appBundleURL)
+            let originalEntitlements = EntitlementsExtractor.extractEntitlements(fromExecutableAt: executableURL)
 
             await post(activityID, statusDescription: "Signing…", fractionCompleted: 0.3)
             let signingResult = try await signingEngine.sign(application: extraction.appBundleURL, configuration: configuration)
@@ -65,6 +74,14 @@ public actor SigningPipeline {
                 )
             }
 
+            let signedEntitlements = EntitlementsExtractor.extractEntitlements(fromExecutableAt: executableURL)
+            let entitlementDiff: EntitlementDiff? =
+                if originalEntitlements != nil || signedEntitlements != nil {
+                    entitlementManager.diff(original: originalEntitlements ?? [:], signed: signedEntitlements ?? [:])
+                } else {
+                    nil
+                }
+
             await post(activityID, statusDescription: "Repackaging…", fractionCompleted: 0.9)
             let signedIPAURL = storage.url(for: .signed)
                 .appendingPathComponent("\(sanitizedName)-\(UUID().uuidString.prefix(8)).ipa")
@@ -77,7 +94,8 @@ public actor SigningPipeline {
                 signedIPAURL: signedIPAURL,
                 signedSHA256: signedSHA256,
                 verification: verification,
-                warnings: signingResult.warnings
+                warnings: signingResult.warnings,
+                entitlementDiff: entitlementDiff
             )
         } catch {
             let message = (error as? any SideforgeError)?.userFacingMessage ?? String(describing: error)

@@ -74,7 +74,12 @@ final class AppDependencies {
         certificateManager = DefaultCertificateManager(vault: vault)
         provisioningManager = DefaultProvisioningManager(vault: vault)
 
-        signingPipeline = SigningPipeline(signingEngine: signingEngine, storage: storage, activityStore: activityStore)
+        signingPipeline = SigningPipeline(
+            signingEngine: signingEngine,
+            entitlementManager: entitlementManager,
+            storage: storage,
+            activityStore: activityStore
+        )
 
         modelContainer = try! ModelContainer(for: LibraryEntry.self)
         libraryRepository = SwiftDataLibraryRepository(modelContext: modelContainer.mainContext)

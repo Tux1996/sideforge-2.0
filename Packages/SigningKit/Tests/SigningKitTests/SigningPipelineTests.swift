@@ -13,7 +13,10 @@ import Testing
 struct SigningPipelineTests {
     /// Compiles a trivial native executable and wraps it in a minimal `.app`/`Payload` structure,
     /// zipped into a fake `.ipa` via the same `ZIPWriter` the pipeline itself repackages with.
-    private static func makeFixtureIPA() throws -> URL {
+    /// `originalEntitlements`, when supplied, is embedded into the *original* executable via
+    /// `codesign` (independent of the vendored Zsign engine) so a real before/after entitlement
+    /// diff can be exercised.
+    private static func makeFixtureIPA(originalEntitlements: [String: Any]? = nil) throws -> URL {
         let fm = FileManager.default
         let workDir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? fm.removeItem(at: workDir) }
@@ -31,6 +34,22 @@ struct SigningPipelineTests {
         try clang.run()
         clang.waitUntilExit()
         try #require(clang.terminationStatus == 0)
+
+        if let originalEntitlements {
+            let entitlementsData = try PropertyListSerialization.data(fromPropertyList: originalEntitlements, format: .xml, options: 0)
+            let entitlementsURL = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".entitlements")
+            try entitlementsData.write(to: entitlementsURL)
+            defer { try? fm.removeItem(at: entitlementsURL) }
+
+            let codesign = Process()
+            codesign.executableURL = URL(filePath: "/usr/bin/codesign")
+            codesign.arguments = ["-s", "-", "-f", "--entitlements", entitlementsURL.path, executableURL.path]
+            codesign.standardOutput = Pipe()
+            codesign.standardError = Pipe()
+            try codesign.run()
+            codesign.waitUntilExit()
+            try #require(codesign.terminationStatus == 0)
+        }
 
         let plist: [String: Any] = [
             "CFBundleIdentifier": "com.sideforge.test.testapp",
@@ -79,6 +98,41 @@ struct SigningPipelineTests {
 
         let finalRecord = await activityStore.records.first { $0.appName == "TestApp" }
         #expect(finalRecord?.state == .signed)
+    }
+
+    @Test func computesRealEntitlementDiffAcrossSigning() async throws {
+        let ipaURL = try Self.makeFixtureIPA(originalEntitlements: [
+            "application-identifier": "ORIGINALTEAM.com.sideforge.test.testapp",
+            "get-task-allow": true,
+        ])
+        defer { try? FileManager.default.removeItem(at: ipaURL) }
+
+        let storageRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: storageRoot) }
+        let storage = try SideforgeStorage(rootURL: storageRoot)
+        let pipeline = SigningPipeline(signingEngine: ZsignSigningEngine(), storage: storage)
+
+        let signedEntitlementsPlist: [String: Any] = [
+            "application-identifier": "ADHOCTEAM.com.sideforge.test.testapp"
+        ]
+        let signedEntitlementsData = try PropertyListSerialization.data(fromPropertyList: signedEntitlementsPlist, format: .xml, options: 0)
+        let signedEntitlementsURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".entitlements")
+        try signedEntitlementsData.write(to: signedEntitlementsURL)
+        defer { try? FileManager.default.removeItem(at: signedEntitlementsURL) }
+
+        let output = try await pipeline.sign(
+            originalIPAAt: ipaURL,
+            outputName: "TestApp",
+            configuration: SigningConfiguration(entitlementsFilePath: signedEntitlementsURL.path, isAdHoc: true)
+        )
+
+        let diff = try #require(output.entitlementDiff)
+        let byKey = Dictionary(uniqueKeysWithValues: diff.entries.map { ($0.key, $0) })
+
+        #expect(byKey["application-identifier"]?.changeKind == .changed)
+        #expect(byKey["application-identifier"]?.originalValue == "ORIGINALTEAM.com.sideforge.test.testapp")
+        #expect(byKey["application-identifier"]?.signedValue == "ADHOCTEAM.com.sideforge.test.testapp")
+        #expect(byKey["get-task-allow"]?.changeKind == .removed)
     }
 
     @Test func missingPayloadFailsBeforeTouchingTheSigningEngine() async throws {

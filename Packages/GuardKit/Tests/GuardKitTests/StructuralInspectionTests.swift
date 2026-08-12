@@ -115,7 +115,7 @@ struct StructuralInspectorTests {
         #expect(result.manifest.bundleIdentifier == "com.example.apollo")
         #expect(!result.originalSHA256.isEmpty)
         #expect(result.findings.contains { $0.id == "structure.valid-ipa" })
-        #expect(result.findings.contains { $0.id == "structure.partial-scan" })
+        #expect(result.findings.contains { $0.id == "structure.rule-based-scan-unavailable" })
         #expect(!result.findings.contains { $0.id == "hash.source-verified" }) // no declared hash supplied
     }
 
@@ -130,5 +130,52 @@ struct StructuralInspectorTests {
         let mismatch = try #require(result.findings.first { $0.id == "hash.source-mismatch" })
         #expect(mismatch.polarity == .negative)
         #expect(mismatch.scoreImpact == -100)
+    }
+}
+
+/// Exercises the Phase 3 deep-analysis path with a *real* `codesign`-signed executable inside a
+/// real fixture IPA — proof this reads real Mach-O/entitlement data end to end, not just the
+/// dummy bytes `Fixture.makeIPA` uses for its structural-only tests above.
+struct StructuralInspectorDeepAnalysisTests {
+    @Test func realCodesignedExecutableProducesMachOAndEntitlementFindings() throws {
+        let fm = FileManager.default
+        let workDir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: workDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: workDir) }
+
+        let appDir = workDir.appendingPathComponent("Payload/RealApp.app", isDirectory: true)
+        try fm.createDirectory(at: appDir, withIntermediateDirectories: true)
+
+        let plist: [String: Any] = [
+            "CFBundleIdentifier": "com.example.realapp",
+            "CFBundleExecutable": "RealApp",
+            "CFBundleShortVersionString": "1.0",
+            "CFBundleVersion": "1",
+        ]
+        let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try plistData.write(to: appDir.appendingPathComponent("Info.plist"))
+
+        let signedExecutable = try CodesignFixture.makeExecutable(entitlements: [
+            "get-task-allow": true,
+            "application-identifier": "ABCDE12345.com.example.realapp",
+        ])
+        defer { try? fm.removeItem(at: signedExecutable) }
+        try fm.copyItem(at: signedExecutable, to: appDir.appendingPathComponent("RealApp"))
+
+        let ipaURL = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".ipa")
+        try SideforgeCore.ZIPWriter.write(directory: workDir, to: ipaURL)
+        defer { try? fm.removeItem(at: ipaURL) }
+
+        let destination = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: destination) }
+
+        let result = try StructuralInspector.inspect(ipaAt: ipaURL, extractingTo: destination)
+
+        #expect(!result.isIncomplete)
+        #expect(result.entitlements?["get-task-allow"] == "true")
+        #expect(result.entitlements?["application-identifier"] == "ABCDE12345.com.example.realapp")
+        #expect(result.findings.contains { $0.id == "macho.code-signature-present" })
+        #expect(result.findings.contains { $0.id == "entitlements.get-task-allow" })
+        #expect(result.findings.contains { $0.id == "entitlements.notable" })
     }
 }

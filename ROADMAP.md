@@ -10,7 +10,7 @@ Sideforge is built in vertical slices, not all at once. Each phase must leave th
 - Zsign-Package vendored (pinned commit) behind `AppSigningEngine`
 - Four-tab navigation shell, compiling app target, initial test infrastructure
 
-## Phase 2 — Core IPA Pipeline ✅ (mostly — see below)
+## Phase 2 — Core IPA Pipeline ✅
 
 `Import → Hash → Extract → Inspect → Sign → Verify → Repackage`, real end-to-end. Shipped: an
 own `ZIPReader`/`ZIPWriter` (Apple has no public ZIP API on iOS; the vendored Zsign engine only
@@ -28,11 +28,34 @@ closest thing to a real proof of spec item 46's "first working milestone" achiev
 real Apple Developer certificate. Certificate-based signing uses the identical pipeline but needs
 a user's own certificate to verify manually.
 
-**Deliberately not done in Phase 2** (moved to their already-designated phases rather than rushed): the entitlement diff (spec item 10 — needs real Mach-O entitlement-blob extraction, which is Phase 3's job); app icon rendering (`Assets.car` parsing has no public API and is a real, separately-scoped problem); Advanced Signing Mode's extra knobs (Phase 6 UI).
+**Deliberately not done in Phase 2** (moved to their already-designated phases rather than rushed): the entitlement diff (spec item 10 — needed real Mach-O entitlement-blob extraction, which didn't exist yet; closed in Phase 3, below); app icon rendering (`Assets.car` parsing has no public API and is a real, separately-scoped problem, still not done); Advanced Signing Mode's extra knobs (Phase 6 UI).
 
-## Phase 3 — Guard
+## Phase 3 — Guard ✅
 
-Structural analysis (done in Phase 2), plist analysis (done in Phase 2), Mach-O load-command analysis, entitlement analysis (including the entitlement diff deferred from Phase 2), framework/dylib analysis, permission analysis, network indicator extraction, the full Guard report UI.
+Structural analysis and plist analysis (done in Phase 2), plus everything else spec items 8–12
+ask for, all real and independently reimplemented against the public Mach-O/code-signature
+format (`GuardKit` cannot depend on `SigningKit`'s vendored Zsign — see ARCHITECTURE.md):
+`MachOInspector` now walks real load commands (linked/weak dylibs, `LC_RPATH`, code-signature
+presence, `LC_ENCRYPTION_INFO_64` — a still-FairPlay-encrypted binary now correctly drives
+`GuardReport.isIncomplete`, since Sideforge genuinely can't analyze or safely re-sign one);
+`EntitlementsExtractor` parses the embedded code-signature `CS_SuperBlob` to read real
+entitlements; `FrameworkInspector` flags known tweak/injection framework names as an observable
+fact, never "malware"; `PermissionAnalyzer` and `DomainAnalyzer` extract permissions and
+URL/hostname/IP-shaped strings, both explicitly labeled as facts, not proof of behavior. This
+closes Phase 2's deferred entitlement diff: `SigningPipeline` now extracts real entitlements
+before and after signing and computes an actual `EntitlementDiff`
+(`SigningPipelineTests.computesRealEntitlementDiffAcrossSigning` proves it against a real
+`codesign`-signed fixture). `ImportedAppView` gained real Permissions/Entitlements/Frameworks/
+Network Indicators sections; `SignSheet`'s success message summarizes the entitlement diff.
+
+**Testing note**: `GuardKit` cannot depend on `SigningKit` to produce a signed fixture, so its
+tests shell out to `/usr/bin/codesign` directly (same "real system tool builds the fixture"
+pattern as Phase 2's `/usr/bin/zip` interop test) — independent proof against Apple's own
+codesigning tool, not just this codebase's own encoding of the format.
+
+**Deliberately not done in Phase 3**: YARA/rule-based malware matching and reputation/hash
+lookups — both explicitly Phase 7, and the Guard report says so via an honest informational
+finding rather than implying they ran.
 
 ## Phase 4 — Installation
 

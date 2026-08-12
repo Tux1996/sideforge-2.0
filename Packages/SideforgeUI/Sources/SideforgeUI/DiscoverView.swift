@@ -89,13 +89,17 @@ struct DiscoverView: View {
 
         let workspace = try dependencies.storage.makeTemporaryWorkspace()
         let result = try StructuralInspector.inspect(ipaAt: destinationURL, extractingTo: workspace)
-        let report = RuleBasedRiskEngine().evaluate(findings: result.findings, isIncomplete: false)
+        let report = RuleBasedRiskEngine().evaluate(findings: result.findings, isIncomplete: result.isIncomplete)
 
         return ImportedAppState(
             originalIPAURL: destinationURL,
             manifest: result.manifest,
             originalSHA256: result.originalSHA256,
-            report: report
+            report: report,
+            permissions: result.permissions,
+            frameworks: result.frameworks,
+            networkIndicators: result.networkIndicators,
+            entitlements: result.entitlements
         )
     }
 }

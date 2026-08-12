@@ -1,9 +1,9 @@
 import GuardKit
 import SwiftUI
 
-/// What was learned about a freshly imported IPA — spec item 31's app detail screen, in
-/// Phase 2's minimal/functional form. Premium layout is Phase 6 work; this exists to prove the
-/// pipeline, not to look finished.
+/// What was learned about a freshly imported IPA — spec item 31's app detail screen / item 32's
+/// Guard report, in Phase 2/3's minimal/functional form. Premium layout is Phase 6 work; this
+/// exists to prove the pipeline and show real analysis results, not to look finished.
 struct ImportedAppView: View {
     let state: ImportedAppState
 
@@ -36,8 +36,71 @@ struct ImportedAppView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(finding.title).font(.subheadline.bold())
                         Text(finding.explanation).font(.caption).foregroundStyle(.secondary)
+                        if let evidence = finding.evidence, !evidence.isEmpty {
+                            Text(evidence).font(.caption2).foregroundStyle(.tertiary)
+                        }
                     }
                     .padding(.vertical, 2)
+                }
+            }
+
+            if !state.permissions.isEmpty {
+                Section("Permissions") {
+                    ForEach(state.permissions) { permission in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(permission.displayName).font(.subheadline)
+                            if let usageDescription = permission.usageDescription {
+                                Text(usageDescription).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let entitlements = state.entitlements, !entitlements.isEmpty {
+                Section("Entitlements") {
+                    ForEach(entitlements.keys.sorted(), id: \.self) { key in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(key).font(.system(.subheadline, design: .monospaced))
+                            Text(entitlements[key] ?? "").font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+
+            if !state.frameworks.isEmpty {
+                Section("Frameworks & Dynamic Libraries") {
+                    ForEach(state.frameworks, id: \.relativePath) { framework in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(framework.name).font(.subheadline)
+                                if framework.isKnownTweakFramework {
+                                    Text("Known tweak/injection framework").font(.caption).foregroundStyle(.orange)
+                                }
+                            }
+                            Spacer()
+                            Image(systemName: framework.isSigned ? "checkmark.seal" : "xmark.seal")
+                                .foregroundStyle(framework.isSigned ? .green : .secondary)
+                        }
+                    }
+                }
+            }
+
+            if !state.networkIndicators.isEmpty {
+                Section {
+                    ForEach(state.networkIndicators) { indicator in
+                        HStack {
+                            Text(indicator.value).font(.system(.caption, design: .monospaced))
+                            Spacer()
+                            if indicator.occurrenceCount > 1 {
+                                Text("×\(indicator.occurrenceCount)").font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Network Indicators")
+                } footer: {
+                    Text("These are strings that look like URLs, hostnames, or IP addresses — not proof the app contacts them.")
                 }
             }
 
