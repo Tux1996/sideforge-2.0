@@ -21,9 +21,18 @@ struct SourcesView: View {
                 }
             } else {
                 ForEach(sources) { source in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(source.name).font(.headline)
-                        Text(source.kind.displayName).font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        Image(systemName: source.kind.systemImage)
+                            .font(.title3)
+                            .foregroundStyle(.white)
+                            .frame(width: 32, height: 32)
+                            .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(source.name).font(.headline)
+                            Label(source.kind.displayName, systemImage: source.trust.systemImage)
+                                .font(.caption)
+                                .foregroundStyle(source.trust.color)
+                        }
                     }
                     .padding(.vertical, 2)
                     .swipeActions {

@@ -24,14 +24,17 @@ struct LibraryView: View {
                     }
                 } else {
                     List(entries) { entry in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.name).font(.headline)
-                            Text(entry.bundleIdentifier).font(.caption).foregroundStyle(.secondary)
-                            if let signingIdentityName = entry.signingIdentityName {
-                                Text("Signed with \(signingIdentityName)").font(.caption2).foregroundStyle(.secondary)
+                        HStack(spacing: 12) {
+                            AppIconView(name: entry.name, size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.name).font(.headline)
+                                Text(entry.bundleIdentifier).font(.caption).foregroundStyle(.secondary)
+                                if let signingIdentityName = entry.signingIdentityName {
+                                    Text("Signed with \(signingIdentityName)").font(.caption2).foregroundStyle(.secondary)
+                                }
                             }
                         }
-                        .padding(.vertical, 2)
+                        .padding(.vertical, 4)
                         .swipeActions {
                             if entry.signedIPAPath != nil {
                                 Button("Install") {

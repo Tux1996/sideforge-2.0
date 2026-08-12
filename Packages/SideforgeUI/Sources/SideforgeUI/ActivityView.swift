@@ -32,18 +32,46 @@ private struct ActivityRow: View {
     let record: ActivityRecord
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(record.appName)
-                .font(.headline)
-            Text(record.statusDescription)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            if let fractionCompleted = record.fractionCompleted {
-                ProgressView(value: fractionCompleted)
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: record.kind.systemImage)
+                .font(.title3)
+                .foregroundStyle(record.state.accentColor)
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(record.appName)
+                    .font(.headline)
+                Text(record.statusDescription)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                if let fractionCompleted = record.fractionCompleted {
+                    ProgressView(value: fractionCompleted)
+                        .tint(record.state.accentColor)
+                }
             }
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
+    }
+}
+
+private extension ActivityKind {
+    var systemImage: String {
+        switch self {
+        case .download: "arrow.down.circle.fill"
+        case .guardScan: "shield.fill"
+        case .signing: "signature"
+        case .installation: "arrow.down.app.fill"
+        }
+    }
+}
+
+private extension PipelineState {
+    var accentColor: Color {
+        switch self {
+        case .failed: .red
+        case .installed, .signed, .downloaded, .scanComplete: .green
+        default: .accentColor
+        }
     }
 }
 

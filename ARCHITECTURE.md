@@ -104,7 +104,15 @@ enum InstallHandoff: Sendable { case openURL(URL) }
 
 ### SideforgeUI
 
-SwiftUI only. Four root destinations — Discover, Library, Activity, Settings — each a thin view over state owned by observable types constructed at the composition root and passed down. Phase 1 ships the navigation shell with real (not "TODO") empty states; feature screens land in Phase 6.
+SwiftUI only. Four root destinations — Discover, Library, Activity, Settings — each a thin view over state owned by observable types constructed at the composition root and passed down, gated behind a first-launch `OnboardingView` (`@AppStorage("hasCompletedOnboarding")`, Phase 6).
+
+**`DesignSystem/`** (Phase 6): a real, small design system, not custom-drawn chrome —
+- `RiskStyle.swift`/`SourceTrustStyle.swift`: computed-only extensions on `GuardKit.RiskClassification`/`SideforgeCore.SourceTrust` giving each a `color`/`systemImage`. Risk colors are deliberately conventional traffic-light semantics (green → red, via `Assets.xcassets` colorsets `RiskLow`…`RiskKnownThreat`/`RiskIncomplete`) rather than brand-distinctive — a security risk indicator is the one place instant comprehension should beat identity.
+- `AppIconView.swift`: a deterministic gradient + initials placeholder (real `.ipa` icon extraction — `Assets.car` parsing — still has no public API, an unresolved gap since Phase 2). `AppIconStyle`'s `initials`/`gradientColors`/`stableHash` are pulled out as pure functions specifically so they're unit-testable; `stableHash` exists because `String.hashValue` is randomized per process launch (confirmed real Swift behavior), which would otherwise give the same app a different color every relaunch.
+- `RiskBadge.swift`/`GuardScoreGauge.swift`: the concrete "Guard report" visual-quality items — a colored pill and a circular score ring, both pure presentation over the real `GuardReport` `RiskEngine` already computes.
+- `CardBackground.swift`: a `.cardStyle()` modifier using SwiftUI's own `.regularMaterial` rather than `Color(uiColor:)` — deliberately UIKit-free so the file (and so the whole `SideforgeUI` target) stays buildable wherever pure-Swift tooling needs it, unlike `BackgroundHandoff.swift`, which is genuinely iOS-only.
+
+`SideforgeUI` has no `swift test` support (unlike every backend package) because of that real `UIKit` dependency in `BackgroundHandoff.swift` — its first test target, `SideforgeUITests` (covering `AppIconStyle`'s pure logic), is wired directly into `project.yml`/the Xcode scheme instead, verified via the same `xcodebuild test` path as `SideforgeAppTests`.
 
 ### SideforgeApp
 

@@ -62,6 +62,10 @@ public actor SigningPipeline {
             let executableURL = try ZsignSigningEngine.mainExecutableURL(inAppBundle: extraction.appBundleURL)
             let originalEntitlements = EntitlementsExtractor.extractEntitlements(fromExecutableAt: executableURL)
 
+            if let buildNumberOverride = configuration.buildNumberOverride, !buildNumberOverride.isEmpty {
+                try Self.applyBuildNumberOverride(buildNumberOverride, toAppBundleAt: extraction.appBundleURL)
+            }
+
             await post(activityID, statusDescription: "Signing…", fractionCompleted: 0.3)
             let signingResult = try await signingEngine.sign(application: extraction.appBundleURL, configuration: configuration)
 
@@ -102,6 +106,35 @@ public actor SigningPipeline {
             await post(activityID, state: .failed, failureReason: message)
             throw error
         }
+    }
+
+    /// `ZsignSigningEngine` forwards every other override (`bundleIdentifierOverride`,
+    /// `displayNameOverride`, `versionOverride`, entitlements, dylib changes) directly to a real
+    /// Zsign signing call, which patches `Info.plist` as part of signing — confirmed by reading
+    /// `ZsignSigningEngine.swift`. Zsign's API has no equivalent parameter for `CFBundleVersion`
+    /// (the build number), so `buildNumberOverride` was declared on `SigningConfiguration` since
+    /// Phase 1 but silently never applied. Patched here directly, *before* signing, so the
+    /// override is actually part of what gets signed — not a post-hoc edit that would invalidate
+    /// the signature.
+    private static func applyBuildNumberOverride(_ buildNumber: String, toAppBundleAt appBundleURL: URL) throws {
+        let infoPlistURL = appBundleURL.appendingPathComponent("Info.plist")
+        let data = try Data(contentsOf: infoPlistURL)
+        var format = PropertyListSerialization.PropertyListFormat.xml
+        guard
+            var plist = try PropertyListSerialization.propertyList(
+                from: data,
+                options: [.mutableContainersAndLeaves],
+                format: &format
+            ) as? [String: Any]
+        else {
+            throw Failure(
+                userFacingMessage: "Couldn't read the app's Info.plist to apply the build number override.",
+                technicalDetail: nil
+            )
+        }
+        plist["CFBundleVersion"] = buildNumber
+        let updatedData = try PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0)
+        try updatedData.write(to: infoPlistURL, options: .atomic)
     }
 
     /// Takes plain `Sendable` values rather than a mutation closure — a closure created inside

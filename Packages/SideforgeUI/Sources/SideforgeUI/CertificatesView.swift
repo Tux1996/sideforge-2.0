@@ -27,15 +27,21 @@ struct CertificatesView: View {
                 }
             } else {
                 ForEach(certificates) { certificate in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(certificate.displayName).font(.headline)
-                        Text(certificate.subjectSummary).font(.caption).foregroundStyle(.secondary)
-                        if let expirationDate = certificate.expirationDate {
-                            Text(certificate.isExpired ? "Expired \(expirationDate.formatted(date: .abbreviated, time: .omitted))" : "Expires \(expirationDate.formatted(date: .abbreviated, time: .omitted))")
-                                .font(.caption2)
-                                .foregroundStyle(certificate.isExpired ? .red : .secondary)
+                    HStack(spacing: 12) {
+                        Image(systemName: certificate.isExpired ? "xmark.seal.fill" : "checkmark.seal.fill")
+                            .font(.title3)
+                            .foregroundStyle(expiryColor(for: certificate))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(certificate.displayName).font(.headline)
+                            Text(certificate.subjectSummary).font(.caption).foregroundStyle(.secondary)
+                            if let expirationDate = certificate.expirationDate {
+                                Text(certificate.isExpired ? "Expired \(expirationDate.formatted(date: .abbreviated, time: .omitted))" : "Expires \(expirationDate.formatted(date: .abbreviated, time: .omitted))")
+                                    .font(.caption2)
+                                    .foregroundStyle(expiryColor(for: certificate))
+                            }
                         }
                     }
+                    .padding(.vertical, 2)
                     .swipeActions {
                         Button("Delete", role: .destructive) {
                             Task { await remove(certificate) }
@@ -111,5 +117,15 @@ struct CertificatesView: View {
         guard let dependencies else { return }
         try? await dependencies.certificateVault.removeCertificate(id: certificate.id)
         await reload()
+    }
+
+    /// Red once actually expired, amber inside a 30-day warning window, green otherwise — real
+    /// data the model already computes (`isExpired`/`expirationDate`), just given a visual
+    /// treatment that doesn't require reading the date text to notice a cert needs attention.
+    private func expiryColor(for certificate: SigningCertificate) -> Color {
+        guard let expirationDate = certificate.expirationDate else { return .secondary }
+        if certificate.isExpired { return .red }
+        let daysRemaining = Calendar.current.dateComponents([.day], from: .now, to: expirationDate).day ?? .max
+        return daysRemaining < 30 ? .orange : .green
     }
 }

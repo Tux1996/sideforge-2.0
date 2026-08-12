@@ -58,13 +58,16 @@ struct DiscoverView: View {
                         }
                         ForEach(filteredApps) { app in
                             NavigationLink(value: app) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(app.name).font(.headline)
-                                    if let developerName = app.developerName {
-                                        Text(developerName).font(.caption).foregroundStyle(.secondary)
+                                HStack(spacing: 12) {
+                                    AppIconView(name: app.name, size: 44)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(app.name).font(.headline)
+                                        if let developerName = app.developerName {
+                                            Text(developerName).font(.caption).foregroundStyle(.secondary)
+                                        }
                                     }
                                 }
-                                .padding(.vertical, 2)
+                                .padding(.vertical, 4)
                             }
                         }
                     }

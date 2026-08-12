@@ -46,6 +46,23 @@ struct SettingsView: View {
             }
         }
 
+        /// The colored square behind each row's icon, iOS Settings-app style — purely a visual
+        /// grouping cue, chosen for variety and legibility, not semantically tied to risk colors
+        /// (which stay reserved for actual Guard verdicts, never decoration).
+        var iconTint: Color {
+            switch self {
+            case .certificates, .provisioningProfiles, .signingDefaults: .indigo
+            case .devices, .installation: .cyan
+            case .sources, .downloads: .orange
+            case .guardSettings, .reputationProviders: .teal
+            case .storage: .gray
+            case .privacy, .security: .blue
+            case .appearance: .pink
+            case .advanced: .gray
+            case .openSourceLicenses, .about: .brown
+            }
+        }
+
         /// Which phase (ROADMAP.md) actually implements this section — shown on its placeholder
         /// detail screen so it's clear this is a real navigation target, not a dead end.
         var implementingPhase: String {
@@ -69,7 +86,14 @@ struct SettingsView: View {
         NavigationStack {
             List(Section.allCases) { section in
                 NavigationLink(value: section) {
-                    Label(section.rawValue, systemImage: section.systemImage)
+                    Label {
+                        Text(section.rawValue)
+                    } icon: {
+                        Image(systemName: section.systemImage)
+                            .foregroundStyle(.white)
+                            .frame(width: 28, height: 28)
+                            .background(section.iconTint.gradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    }
                 }
             }
             .navigationTitle("Settings")
@@ -83,6 +107,10 @@ struct SettingsView: View {
                     InstallationSettingsView()
                 case .sources:
                     SourcesView()
+                case .about:
+                    AboutView()
+                case .openSourceLicenses:
+                    OpenSourceLicensesView()
                 default:
                     SettingsSectionPlaceholder(section: section.rawValue, implementingPhase: section.implementingPhase)
                 }

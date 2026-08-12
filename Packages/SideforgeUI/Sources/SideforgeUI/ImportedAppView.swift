@@ -2,8 +2,10 @@ import GuardKit
 import SwiftUI
 
 /// What was learned about a freshly imported IPA — spec item 31's app detail screen / item 32's
-/// Guard report, in Phase 2/3's minimal/functional form. Premium layout is Phase 6 work; this
-/// exists to prove the pipeline and show real analysis results, not to look finished.
+/// Guard report. `DisclosureGroup`s for Permissions/Frameworks/Network Indicators mean a clean
+/// app doesn't force a long scroll through mostly-empty sections; the hero header and
+/// `GuardScoreGauge`/`RiskBadge` are Phase 6's concrete "Guard report" visual-quality pass —
+/// backed by the same real `GuardReport` `RiskEngine` already computes, no new scoring logic.
 struct ImportedAppView: View {
     let state: ImportedAppState
 
@@ -13,10 +15,27 @@ struct ImportedAppView: View {
 
     var body: some View {
         List {
+            Section {
+                HStack(spacing: 16) {
+                    AppIconView(name: state.manifest.displayName, size: 64)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(state.manifest.displayName).font(.title3.bold())
+                        Text(state.manifest.bundleIdentifier)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text("\(state.manifest.version) (\(state.manifest.buildNumber))")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    GuardScoreGauge(score: state.report.score, classification: state.report.classification, size: 60)
+                }
+                .padding(.vertical, 8)
+
+                RiskBadge(classification: state.report.classification)
+            }
+
             Section("Application") {
-                LabeledContent("Name", value: state.manifest.displayName)
-                LabeledContent("Bundle Identifier", value: state.manifest.bundleIdentifier)
-                LabeledContent("Version", value: "\(state.manifest.version) (\(state.manifest.buildNumber))")
                 LabeledContent("Minimum OS", value: state.manifest.minimumOSVersion)
                 if !state.manifest.supportedArchitectures.isEmpty {
                     LabeledContent("Architecture", value: state.manifest.supportedArchitectures.joined(separator: ", "))
@@ -28,10 +47,7 @@ struct ImportedAppView: View {
                     .font(.system(.caption, design: .monospaced))
             }
 
-            Section("Sideforge Guard") {
-                LabeledContent("Score", value: "\(state.report.score) / 100")
-                Label(state.report.classification.displayName, systemImage: "shield")
-                    .foregroundStyle(color(for: state.report.classification))
+            Section("Sideforge Guard Findings") {
                 ForEach(state.report.findings, id: \.id) { finding in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(finding.title).font(.subheadline.bold())
@@ -45,7 +61,7 @@ struct ImportedAppView: View {
             }
 
             if !state.permissions.isEmpty {
-                Section("Permissions") {
+                DisclosureGroup("Permissions (\(state.permissions.count))") {
                     ForEach(state.permissions) { permission in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(permission.displayName).font(.subheadline)
@@ -58,7 +74,7 @@ struct ImportedAppView: View {
             }
 
             if let entitlements = state.entitlements, !entitlements.isEmpty {
-                Section("Entitlements") {
+                DisclosureGroup("Entitlements (\(entitlements.count))") {
                     ForEach(entitlements.keys.sorted(), id: \.self) { key in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(key).font(.system(.subheadline, design: .monospaced))
@@ -69,7 +85,7 @@ struct ImportedAppView: View {
             }
 
             if !state.frameworks.isEmpty {
-                Section("Frameworks & Dynamic Libraries") {
+                DisclosureGroup("Frameworks & Dynamic Libraries (\(state.frameworks.count))") {
                     ForEach(state.frameworks, id: \.relativePath) { framework in
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
@@ -87,7 +103,10 @@ struct ImportedAppView: View {
             }
 
             if !state.networkIndicators.isEmpty {
-                Section {
+                DisclosureGroup("Network Indicators (\(state.networkIndicators.count))") {
+                    Text("Strings that look like URLs, hostnames, or IP addresses — not proof the app contacts them.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                     ForEach(state.networkIndicators) { indicator in
                         HStack {
                             Text(indicator.value).font(.system(.caption, design: .monospaced))
@@ -97,10 +116,6 @@ struct ImportedAppView: View {
                             }
                         }
                     }
-                } header: {
-                    Text("Network Indicators")
-                } footer: {
-                    Text("These are strings that look like URLs, hostnames, or IP addresses — not proof the app contacts them.")
                 }
             }
 
@@ -127,16 +142,6 @@ struct ImportedAppView: View {
             Button("OK") { signSuccessMessage = nil }
         } message: {
             Text(signSuccessMessage ?? "")
-        }
-    }
-
-    private func color(for classification: RiskClassification) -> Color {
-        switch classification {
-        case .lowRisk: .green
-        case .moderateRisk: .yellow
-        case .elevatedRisk: .orange
-        case .highRisk, .knownThreat: .red
-        case .analysisIncomplete: .gray
         }
     }
 }

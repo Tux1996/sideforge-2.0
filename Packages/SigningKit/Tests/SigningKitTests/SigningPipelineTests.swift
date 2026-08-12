@@ -135,6 +135,39 @@ struct SigningPipelineTests {
         #expect(byKey["get-task-allow"]?.changeKind == .removed)
     }
 
+    /// `buildNumberOverride` was declared on `SigningConfiguration` since Phase 1 but silently
+    /// never applied — `ZsignSigningEngine` has no parameter for it (confirmed by reading it;
+    /// unlike `bundleIdentifierOverride`/`displayNameOverride`/`versionOverride`, which really do
+    /// reach Zsign). Phase 6 closes that gap by patching `Info.plist` directly before signing;
+    /// this proves the override actually lands in the *signed* IPA, not just gets silently
+    /// dropped like before.
+    @Test func buildNumberOverrideIsAppliedToTheSignedIPA() async throws {
+        let ipaURL = try Self.makeFixtureIPA()
+        defer { try? FileManager.default.removeItem(at: ipaURL) }
+
+        let storageRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: storageRoot) }
+        let storage = try SideforgeStorage(rootURL: storageRoot)
+        let pipeline = SigningPipeline(signingEngine: ZsignSigningEngine(), storage: storage)
+
+        let output = try await pipeline.sign(
+            originalIPAAt: ipaURL,
+            outputName: "TestApp",
+            configuration: SigningConfiguration(buildNumberOverride: "42", isAdHoc: true)
+        )
+
+        let extractedDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: extractedDir) }
+        try ZIPReader.extract(at: output.signedIPAURL, to: extractedDir)
+
+        let signedInfoPlistURL = extractedDir.appendingPathComponent("Payload/TestApp.app/Info.plist")
+        let plistData = try Data(contentsOf: signedInfoPlistURL)
+        let plist = try #require(try PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any])
+        #expect(plist["CFBundleVersion"] as? String == "42")
+        // The override shouldn't clobber fields it has no business touching.
+        #expect(plist["CFBundleIdentifier"] as? String == "com.sideforge.test.testapp")
+    }
+
     @Test func missingPayloadFailsBeforeTouchingTheSigningEngine() async throws {
         let fm = FileManager.default
         let emptyDir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

@@ -75,15 +75,25 @@ targets:
       - package: InstallKit
       - package: CatalogKit
 
+  SideforgeUITests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: App/SideforgeUITests
+    dependencies:
+      - package: SideforgeUI
+
 schemes:
   Sideforge:
     build:
       targets:
         Sideforge: all
         SideforgeTests: [test]
+        SideforgeUITests: [test]
     test:
       config: Debug
       targets:
         - SideforgeTests
+        - SideforgeUITests
     run:
       config: Debug

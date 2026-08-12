@@ -18,9 +18,21 @@ struct CatalogAppDetailView: View {
     var body: some View {
         List {
             Section {
-                if let developerName = app.developerName {
-                    LabeledContent("Developer", value: developerName)
+                HStack(spacing: 16) {
+                    AppIconView(name: app.name, size: 64)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(app.name).font(.title3.bold())
+                        if let developerName = app.developerName {
+                            Text(developerName).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Label(app.source.trust.displayName, systemImage: app.source.trust.systemImage)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(app.source.trust.color)
+                    }
+                    Spacer()
                 }
+                .padding(.vertical, 6)
+
                 if let version = app.version {
                     LabeledContent("Version", value: version)
                 }
@@ -64,6 +76,7 @@ struct CatalogAppDetailView: View {
         .navigationDestination(item: $importedApp) { state in
             ImportedAppView(state: state)
         }
+        .sensoryFeedback(.success, trigger: importedApp)
     }
 
     private func startDownload() {
