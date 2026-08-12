@@ -43,7 +43,7 @@ Shared vocabulary every other module depends on:
 
 ### VaultKit
 
-Owns everything that touches a private key or biometric prompt: `SecureCredentialStore` (Keychain-backed, never plaintext), `CertificateVault` (imported `.p12`/`.mobileprovision` metadata + secure references), `BiometricAuthenticating` (LocalAuthentication wrapper for "require Face ID before signing"). No other module talks to `Security`/`LocalAuthentication` directly.
+Owns everything that touches a private key or biometric prompt: `SecureCredentialStore` (Keychain-backed, never plaintext), `CertificateVault` (imported `.p12`/`.mobileprovision` metadata + secure references — `KeychainCertificateVault` is the real, on-device implementation, storing files under `SideforgeStorage`'s `Vault/` directory and a small JSON metadata index, passwords in `SecureCredentialStore`), `BiometricAuthenticating` (LocalAuthentication wrapper for "require Face ID before signing"). No other module talks to `Security`/`LocalAuthentication` directly.
 
 ### GuardKit
 
@@ -96,11 +96,20 @@ Sideforge/
 ├── Reports/        # persisted GuardReport JSON
 ├── Cache/          # re-derivable data (thumbnails, parsed manifests)
 ├── Temporary/     # extraction workspaces, cleaned aggressively
+├── Vault/          # non-secret certificate/profile metadata + copied .p12/.mobileprovision files
 └── Rules/          # bundled + user YARA-equivalent rule packages (Phase 7)
 ```
 
-Certificates and private key material never live in this tree in plaintext — see VaultKit above and SECURITY.md.
+`SideforgeCore.SideforgeStorage` resolves this tree (rooted at `Application Support/Sideforge/`) and creates every subdirectory up front. Certificates and private key material never live in this tree in plaintext — `.p12`/`.mobileprovision` files in `Vault/` are the imported files themselves (not secrets on their own), but their passwords live only in Keychain via `SecureCredentialStore`. See VaultKit above and SECURITY.md.
 
 ## Operation / Activity model
 
 Every long-running action (download, Guard scan, sign, install) is represented as an `ActivityRecord` with a `PipelineState`. Modules never talk to the UI directly; they post state transitions to `ActivityStore`, and `SideforgeUI` observes it. This is what lets a user navigate away from a screen without losing progress.
+
+## ZIP handling (Phase 2)
+
+Apple ships no public ZIP read/write API on iOS, and the vendored Zsign engine only signs an already-extracted `.app` folder (its own doc comment: "Signs a folder"), not a raw `.ipa` — its zip/unzip code (`archive.cpp`/minizip) was deliberately not vendored (see `SigningKit/Vendor/Zsign/NOTICE.md`). So Sideforge owns both directions itself: `SideforgeCore.ZIPReader` (central directory parsing, store/deflate via `Compression`'s `COMPRESSION_ZLIB`, the size/entry-count/path-traversal limits spec item 7 requires) and `SideforgeCore.ZIPWriter` (repackaging a signed `.app` folder back into a `.ipa`). This is a small, own implementation rather than a third-party dependency — deliberate, see the Phase 2 commit. Verified against a real independent implementation (`/usr/bin/zip`), not just round-tripped against itself — see `ZIPReaderWriterRoundTripTests.readsArchiveProducedBySystemZipTool`.
+
+## Core IPA pipeline (Phase 2)
+
+`GuardKit.ArchiveInspector` + `PlistInspector` + `StructuralInspector` extract an IPA and produce an `IPAManifest` plus a minimal, honest set of `GuardFinding`s (structural validity, source integrity) — full Mach-O/entitlement/permission/network analysis is still Phase 3, and `StructuralInspector` says so via an explicit informational finding rather than implying a deeper scan happened. `SigningKit.SigningPipeline` orchestrates `Extract → Sign → Verify → Repackage → SHA-256` end to end, reporting progress to `ActivityStore`. It does not yet compute an entitlement diff (spec item 10) — see the doc comment on `SigningPipeline` for why forcing one without real original-entitlement extraction would actively break signed apps. Ad-hoc signing (no certificate required) is exercised end-to-end by a real integration test (`SigningPipelineTests.adHocSigningSucceedsEndToEnd`) against a `clang`-compiled Mach-O; certificate-based signing uses the same pipeline but can only be verified by a user with their own Apple Developer certificate.

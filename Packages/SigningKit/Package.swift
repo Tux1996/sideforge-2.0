@@ -70,7 +70,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SigningKitTests",
-            dependencies: ["SigningKit"],
+            dependencies: ["SigningKit", "SideforgeCore", "GuardKit"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
     ]

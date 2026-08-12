@@ -21,7 +21,7 @@ let package = Package(
         ),
         .testTarget(
             name: "GuardKitTests",
-            dependencies: ["GuardKit"],
+            dependencies: ["GuardKit", "SideforgeCore"],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
     ]

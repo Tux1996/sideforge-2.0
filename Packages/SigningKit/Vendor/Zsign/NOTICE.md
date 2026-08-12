@@ -41,10 +41,11 @@ the upstream manifest declares it.
 
 ## Local patches (on top of the pinned commit, not a modification of upstream)
 
-The pinned commit `7800691e2e65c123987cbb0b0b56de9f2cdc4576` itself does not compile — its own
-`swift/zsign.mm` is internally inconsistent, independent of the path issue above. Two minimal,
-mechanical fixes were applied directly in `Sources/ZsignC/zsign.mm` (each marked inline with a
-`SIDEFORGE PATCH` comment):
+The pinned commit `7800691e2e65c123987cbb0b0b56de9f2cdc4576` itself does not compile, and even
+once it does, doesn't run correctly in every case — its own `swift/zsign.mm` is internally
+inconsistent, independent of the path issue above. Five minimal, mechanical fixes were applied
+directly in `Sources/ZsignC/zsign.mm` and `Sources/ZsignC/common/mach-o.h` (each marked inline
+with a `SIDEFORGE PATCH` comment):
 
 1. **Inconsistent `completionHandler` block type.** This exact commit's own diff
    ("fix ios oriented stuff") updated `zsign.hpp`'s declaration and the function body's
@@ -77,10 +78,38 @@ breaking the plain `.cpp` files that never see the real header. A handful of `CP
 harmless since the values match) rather than error, and were left as-is for the same
 translation-unit-dependent reason — see the inline comment above them.
 
-All three are pre-existing upstream defects, not something introduced by this restructuring — a
+A third defect — this one only surfaced by actually *running* a successful ad-hoc sign in
+`SigningKitTests.SigningPipelineTests`, not by getting the code to compile — is that `int
+zsign(...)`'s `completionHandler(bRet);` call was unconditional, but the Swift entry point
+(`Zsign.sign(...completion: ((Bool) -> Void)? = nil)`) makes the completion handler optional and
+passes a `nil` Objective-C block when a caller (like `ZsignSigningEngine`, which only needs the
+return value) doesn't supply one. Invoking a nil block crashes with `EXC_BAD_ACCESS` — reproduced
+as a real `SIGSEGV` signing a genuine `clang`-built test executable ad-hoc with no completion
+handler. Fixed with a nil check (`if (completionHandler) { completionHandler(bRet); }`).
+`checkCert`'s completion handler isn't affected — its Swift wrapper (`Zsign.checkRevokage`)
+declares it non-optional (`@escaping`, no `?`), so Swift's type system already guarantees a real
+block reaches it.
+
+A fourth issue, related to the second (dropped-argument) bug above: `common/mach-o.h` defines a
+portable `enum eSecRequirementType` explicitly commented "(from CSCommon.h)" — i.e. it duplicates
+Security framework's real `<Security/CSCommon.h>` enum of the same name and values, for
+non-Darwin builds that don't have that framework. On Apple platforms this collides with the real
+header wherever both end up in the same translation unit (Objective-C++ files that
+`#import <Foundation/...>` pull it in transitively; plain `.cpp` files sharing this header don't)
+— an unscoped C `enum` can't be redefined even with identical values, unlike a macro. Renamed our
+copy (`eSecRequirementType` → `eZSignSecRequirementType`, `kSecHostRequirementType` →
+`kZSignHostRequirementType`, etc., same integer values) in `common/mach-o.h`, and updated
+`signing.cpp`'s one call site to match, rather than conditionally omitting the definition — a
+translation-unit-dependent `#ifndef __APPLE__` guard would have fixed the `.mm` files while
+breaking the plain `.cpp` files that never see the real header. A handful of `CPU_SUBTYPE_ARM*`
+*macros* in the same header have the identical collision but only warn (`-Wmacro-redefined`,
+harmless since the values match) rather than error, and were left as-is for the same
+translation-unit-dependent reason — see the inline comment above them.
+
+All four are pre-existing upstream defects, not something introduced by this restructuring — a
 maintainer should consider reporting them to `claration`/`zhlynn` upstream.
 
-A fourth change, this one purely mechanical and specific to the restructuring itself (not an
+A fifth change, this one purely mechanical and specific to the restructuring itself (not an
 upstream defect): `include/ZSign.h`, the module's public umbrella header, included
 `"../../swift/zsign.hpp"`/`"../../swift/utils.hpp"` — paths matching the *original* repo layout
 (two levels up from `src/include/` reaches the sibling `swift/` directory). In this flattened

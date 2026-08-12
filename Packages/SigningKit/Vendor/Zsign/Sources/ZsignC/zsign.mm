@@ -232,8 +232,17 @@ int zsign(
 	ZLog::PrintV(">>> Signing:\t%s %s\n", strPath.c_str(), (bAdhoc ? " (Ad-hoc)" : ""));
 	atimer.PrintResult(bRet, ">>> Signed %s!", bRet ? "OK" : "Failed");
 	
-	completionHandler(bRet);
-	
+	// SIDEFORGE PATCH: completionHandler is optional at the Swift call site
+	// (Zsign.sign(...completion: ((Bool) -> Void)? = nil)), which passes a nil block when the
+	// caller doesn't supply one — exactly what ZsignSigningEngine does, since it only needs the
+	// return value. Invoking a nil Objective-C block crashes (EXC_BAD_ACCESS), so this needs a
+	// nil check before calling it. Confirmed by an actual crash (SIGSEGV in this exact call)
+	// signing a real ad-hoc test app with no completion handler supplied. See
+	// Vendor/Zsign/NOTICE.md.
+	if (completionHandler) {
+		completionHandler(bRet);
+	}
+
 	gtimer.Print(">>> Done.");
 	return bRet ? 0 : -1;
 }

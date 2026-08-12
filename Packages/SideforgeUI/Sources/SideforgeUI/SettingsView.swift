@@ -74,7 +74,14 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .navigationDestination(for: Section.self) { section in
-                SettingsSectionPlaceholder(section: section.rawValue, implementingPhase: section.implementingPhase)
+                switch section {
+                case .certificates:
+                    CertificatesView()
+                case .provisioningProfiles:
+                    ProvisioningProfilesView()
+                default:
+                    SettingsSectionPlaceholder(section: section.rawValue, implementingPhase: section.implementingPhase)
+                }
             }
         }
     }

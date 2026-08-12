@@ -1,0 +1,106 @@
+import Foundation
+import SideforgeCore
+import Testing
+
+@testable import SigningKit
+
+/// The closest thing to a real proof of the "first working milestone" (spec item 46) achievable
+/// without a real Apple Developer certificate: ad-hoc signing needs no certificate at all, so
+/// this exercises the *entire* pipeline — extract, sign, verify, repackage, hash — against a
+/// real, `clang`-compiled Mach-O executable and the real vendored Zsign engine. Real
+/// certificate-based signing can only be manually verified by a user with their own certificate;
+/// this is what can be proven by an automated test.
+struct SigningPipelineTests {
+    /// Compiles a trivial native executable and wraps it in a minimal `.app`/`Payload` structure,
+    /// zipped into a fake `.ipa` via the same `ZIPWriter` the pipeline itself repackages with.
+    private static func makeFixtureIPA() throws -> URL {
+        let fm = FileManager.default
+        let workDir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: workDir) }
+        let appDir = workDir.appendingPathComponent("Payload/TestApp.app", isDirectory: true)
+        try fm.createDirectory(at: appDir, withIntermediateDirectories: true)
+
+        let sourceURL = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".c")
+        try Data("int main(void) { return 0; }\n".utf8).write(to: sourceURL)
+        defer { try? fm.removeItem(at: sourceURL) }
+
+        let executableURL = appDir.appendingPathComponent("TestApp")
+        let clang = Process()
+        clang.executableURL = URL(filePath: "/usr/bin/clang")
+        clang.arguments = ["-arch", "arm64", "-o", executableURL.path, sourceURL.path]
+        try clang.run()
+        clang.waitUntilExit()
+        try #require(clang.terminationStatus == 0)
+
+        let plist: [String: Any] = [
+            "CFBundleIdentifier": "com.sideforge.test.testapp",
+            "CFBundleExecutable": "TestApp",
+            "CFBundleShortVersionString": "1.0",
+            "CFBundleVersion": "1",
+        ]
+        let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        try plistData.write(to: appDir.appendingPathComponent("Info.plist"))
+
+        let ipaURL = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".ipa")
+        try ZIPWriter.write(directory: workDir, to: ipaURL)
+        return ipaURL
+    }
+
+    @Test func adHocSigningSucceedsEndToEnd() async throws {
+        let ipaURL = try Self.makeFixtureIPA()
+        defer { try? FileManager.default.removeItem(at: ipaURL) }
+
+        let storageRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: storageRoot) }
+        let storage = try SideforgeStorage(rootURL: storageRoot)
+
+        let activityStore = await ActivityStore()
+        let pipeline = SigningPipeline(signingEngine: ZsignSigningEngine(), storage: storage, activityStore: activityStore)
+
+        let output = try await pipeline.sign(
+            originalIPAAt: ipaURL,
+            outputName: "TestApp",
+            configuration: SigningConfiguration(isAdHoc: true)
+        )
+
+        #expect(output.verification.isValid)
+        #expect(!output.signedSHA256.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: output.signedIPAURL.path))
+
+        // The repackaged file must itself be a valid, readable ZIP containing the signed app.
+        let entries = try ZIPReader.listEntries(at: output.signedIPAURL)
+        #expect(entries.contains { $0.path == "Payload/TestApp.app/Info.plist" })
+        #expect(entries.contains { $0.path == "Payload/TestApp.app/TestApp" })
+
+        // Signing changes the executable's contents (embedded code signature), so the signed
+        // IPA's hash must differ from the original's.
+        let originalSHA256 = try Hashing.sha256(ofFileAt: ipaURL)
+        #expect(output.signedSHA256 != originalSHA256)
+
+        let finalRecord = await activityStore.records.first { $0.appName == "TestApp" }
+        #expect(finalRecord?.state == .signed)
+    }
+
+    @Test func missingPayloadFailsBeforeTouchingTheSigningEngine() async throws {
+        let fm = FileManager.default
+        let emptyDir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: emptyDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: emptyDir) }
+        let ipaURL = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".ipa")
+        try ZIPWriter.write(directory: emptyDir, to: ipaURL)
+        defer { try? fm.removeItem(at: ipaURL) }
+
+        let storageRoot = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: storageRoot) }
+        let storage = try SideforgeStorage(rootURL: storageRoot)
+        let pipeline = SigningPipeline(signingEngine: ZsignSigningEngine(), storage: storage)
+
+        await #expect(throws: (any Error).self) {
+            _ = try await pipeline.sign(
+                originalIPAAt: ipaURL,
+                outputName: "Empty",
+                configuration: SigningConfiguration(isAdHoc: true)
+            )
+        }
+    }
+}

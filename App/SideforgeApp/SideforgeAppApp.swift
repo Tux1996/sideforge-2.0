@@ -5,6 +5,7 @@ import InstallKit
 import SideforgeCore
 import SideforgeUI
 import SigningKit
+import SwiftData
 import SwiftUI
 import VaultKit
 
@@ -20,18 +21,19 @@ struct SideforgeAppApp: App {
 
     var body: some Scene {
         WindowGroup {
-            SideforgeRootView(activityStore: dependencies.activityStore)
+            SideforgeRootView(
+                activityStore: dependencies.activityStore,
+                dependencies: dependencies.uiDependencies
+            )
         }
     }
 }
 
-/// Concrete instances of every protocol Sideforge's modules define, wired together once. Phase
-/// 1 only has enough real work to construct the foundational pieces (Vault, Guard, Signing,
-/// Install, Activity) — CatalogKit/DownloadKit's concrete managers are added once Phase 2/5 give
-/// them something real to do.
+/// Concrete instances of every protocol Sideforge's modules define, wired together once.
 @MainActor
 final class AppDependencies {
     let activityStore = ActivityStore()
+    let storage: SideforgeStorage
 
     let credentialStore: SecureCredentialStore = KeychainCredentialStore()
     let biometricAuthenticator: BiometricAuthenticating = LocalAuthenticationBiometricAuthenticator()
@@ -39,10 +41,18 @@ final class AppDependencies {
     let riskEngine: RiskEngine = RuleBasedRiskEngine()
     let malwareRuleScanner: MalwareRuleScanner = NullMalwareRuleScanner()
 
+    let certificateVault: CertificateVault
+    let certificateManager: CertificateManager
+    let provisioningManager: ProvisioningManager
+
     let signingEngine: AppSigningEngine = ZsignSigningEngine()
     let entitlementManager: EntitlementManager = DefaultEntitlementManager()
+    let signingPipeline: SigningPipeline
 
     let installer: AppInstaller = UnimplementedInstaller()
+
+    let modelContainer: ModelContainer
+    let libraryRepository: LibraryRepository
 
     let catalogRegistry = CatalogRegistry(providers: [
         DirectIPASourceProvider(),
@@ -50,4 +60,34 @@ final class AppDependencies {
         UnimplementedSourceProvider(sourceKind: .gitHubReleases),
         UnimplementedSourceProvider(sourceKind: .sideforgeSource),
     ])
+
+    let uiDependencies: SideforgeDependencies
+
+    init() {
+        // Sideforge can't function without its own storage root — Application Support is
+        // expected to always be available to a sandboxed app; a failure here means something is
+        // fundamentally wrong with the device/install, not a recoverable runtime condition.
+        storage = try! SideforgeStorage.standard()
+
+        let vault = KeychainCertificateVault(storage: storage, credentialStore: credentialStore)
+        certificateVault = vault
+        certificateManager = DefaultCertificateManager(vault: vault)
+        provisioningManager = DefaultProvisioningManager(vault: vault)
+
+        signingPipeline = SigningPipeline(signingEngine: signingEngine, storage: storage, activityStore: activityStore)
+
+        modelContainer = try! ModelContainer(for: LibraryEntry.self)
+        libraryRepository = SwiftDataLibraryRepository(modelContext: modelContainer.mainContext)
+
+        uiDependencies = SideforgeDependencies(
+            storage: storage,
+            credentialStore: credentialStore,
+            certificateVault: certificateVault,
+            certificateManager: certificateManager,
+            provisioningManager: provisioningManager,
+            signingPipeline: signingPipeline,
+            libraryRepository: libraryRepository,
+            catalogRegistry: catalogRegistry
+        )
+    }
 }

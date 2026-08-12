@@ -29,9 +29,14 @@ Sideforge/Signed/
 Sideforge/Imports/
 Sideforge/Cache/
 Sideforge/Temporary/
+Sideforge/Vault/
 *.p12
 *.pfx
 *.mobileprovision
+
+## zsign's own re-signing cache — created wherever it's invoked from (e.g. Packages/SigningKit/
+## when running `swift test` from that directory); a local build artifact, not source.
+.zsign_cache/
 
 ## macOS
 .DS_Store

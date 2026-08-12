@@ -6,9 +6,11 @@ import SwiftUI
 /// package ever constructs its own singletons.
 public struct SideforgeRootView: View {
     private let activityStore: ActivityStore
+    private let dependencies: SideforgeDependencies
 
-    public init(activityStore: ActivityStore) {
+    public init(activityStore: ActivityStore, dependencies: SideforgeDependencies) {
         self.activityStore = activityStore
+        self.dependencies = dependencies
     }
 
     public var body: some View {
@@ -25,5 +27,6 @@ public struct SideforgeRootView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
         .environment(activityStore)
+        .environment(\.sideforgeDependencies, dependencies)
     }
 }
