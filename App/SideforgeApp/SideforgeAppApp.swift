@@ -49,7 +49,7 @@ final class AppDependencies {
     let entitlementManager: EntitlementManager = DefaultEntitlementManager()
     let signingPipeline: SigningPipeline
 
-    let installer: AppInstaller = UnimplementedInstaller()
+    let installer = ManifestInstaller()
 
     let modelContainer: ModelContainer
     let libraryRepository: LibraryRepository
@@ -92,7 +92,8 @@ final class AppDependencies {
             provisioningManager: provisioningManager,
             signingPipeline: signingPipeline,
             libraryRepository: libraryRepository,
-            catalogRegistry: catalogRegistry
+            catalogRegistry: catalogRegistry,
+            installer: installer
         )
     }
 }

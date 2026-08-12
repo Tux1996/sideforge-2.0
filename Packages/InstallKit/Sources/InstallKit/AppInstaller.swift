@@ -7,5 +7,13 @@ import Foundation
 public protocol AppInstaller: Sendable {
     var identifier: String { get }
     var displayName: String { get }
-    func install(_ package: SignedPackage) async throws
+    func install(_ package: SignedPackage) async throws -> InstallHandoff
+}
+
+/// What an `AppInstaller` hands back once it's done its own work: completing an OTA install
+/// fundamentally requires a UI-layer action (`UIApplication.open` on an `itms-services://` URL),
+/// which InstallKit correctly has no business performing itself — it has no UIKit/SwiftUI
+/// dependency. The caller (SideforgeUI) is responsible for actually opening the URL.
+public enum InstallHandoff: Sendable {
+    case openURL(URL)
 }

@@ -79,6 +79,8 @@ struct SettingsView: View {
                     CertificatesView()
                 case .provisioningProfiles:
                     ProvisioningProfilesView()
+                case .installation:
+                    InstallationSettingsView()
                 default:
                     SettingsSectionPlaceholder(section: section.rawValue, implementingPhase: section.implementingPhase)
                 }

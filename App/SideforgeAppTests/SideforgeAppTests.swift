@@ -21,7 +21,7 @@ struct SideforgeAppTests {
         let dependencies = AppDependencies()
 
         #expect(dependencies.activityStore.records.isEmpty)
-        #expect(dependencies.installer.identifier == "com.sideforge.installer.unimplemented")
+        #expect(dependencies.installer.identifier == "com.sideforge.installer.manifest")
     }
 
     @Test func riskEngineAndSigningEngineAgreeOnAnUnsignedApp() async throws {

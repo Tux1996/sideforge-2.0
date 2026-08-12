@@ -57,9 +57,15 @@ codesigning tool, not just this codebase's own encoding of the format.
 lookups — both explicitly Phase 7, and the Guard report says so via an honest informational
 finding rather than implying they ran.
 
-## Phase 4 — Installation
+## Phase 4 — Installation ✅
 
-A real `AppInstaller` implementation. Given iOS's actual constraints (see ARCHITECTURE.md), this means an on-device OTA install flow: local HTTPS-reachable manifest + IPA hosting, `itms-services://` handoff. Wired into Activity.
+A real `ManifestInstaller` (see ARCHITECTURE.md for the full design): `InstallKit` hand-builds its own X.509 certificate authority (`CertificateAuthority` — Apple ships no certificate-signing API on iOS) and a loopback-only HTTPS server (`LocalHTTPSServer`, `Network.framework`) that serves the OTA `manifest.plist` + signed IPA for `itms-services://?action=download-manifest`, and the `.mobileconfig` trust profile for the one-time on-device trust setup `itms-services`'s HTTPS requirement forces. `AppInstaller.install(_:)` now returns a real `InstallHandoff.openURL` for `SideforgeUI` to open; `LibraryView` gained a real "Install" swipe action, `SettingsView`'s Installation row a real trust-status check and "Install Trust Profile" flow, both wired into `ActivityStore`.
+
+**Two non-obvious things discovered and fixed during this phase, not assumed away:**
+- `QLPreviewController`/`.quickLookPreview` does **not** offer an "Install Profile" action for an arbitrary local `.mobileconfig` file — confirmed via testing and corroborating research. Only Safari (or Mail) loading a URL with `Content-Type: application/x-apple-aspen-config` triggers that flow, so the trust profile is served over the same local HTTPS server and handed to `openURL` (→ Safari) instead of previewed locally.
+- `openURL` backgrounds Sideforge almost immediately, and iOS suspends backgrounded apps within seconds — which kills the local server mid-request unless the handoff is wrapped in a `UIApplication.beginBackgroundTask` (confirmed empirically: without it, the failure is "the server stopped responding," not a certificate warning).
+
+**Real, unresolved verification gap, stated plainly**: neither the OTA app-install handoff nor the trust-profile install can be exercised end-to-end in the iOS Simulator — there's no OS-level installer daemon or profile-install UI there. `InstallKit`'s test suite (12 tests) proves every component correct in isolation, including a real TLS round-trip and the exact `application/x-apple-aspen-config` content-type Safari requires; whether a real device's Settings app and OTA installer actually complete on tapping through is something only a user on real hardware can confirm.
 
 ## Phase 5 — Catalog
 

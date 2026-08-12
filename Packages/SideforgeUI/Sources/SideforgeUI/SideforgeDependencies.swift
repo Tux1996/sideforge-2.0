@@ -1,4 +1,5 @@
 import CatalogKit
+import InstallKit
 import SideforgeCore
 import SigningKit
 import SwiftUI
@@ -18,6 +19,15 @@ public struct SideforgeDependencies {
     public let signingPipeline: SigningPipeline
     public let libraryRepository: LibraryRepository
     public let catalogRegistry: CatalogRegistry
+    /// Concrete, not the `AppInstaller` existential — Settings' trust-status check and profile
+    /// preview need `ManifestInstaller`-specific API (`currentTrustAnchor()`,
+    /// `checkTrustStatus()`) that isn't part of the general `AppInstaller` protocol. There's only
+    /// one production install mechanism today, so this is the same "expose the concrete type"
+    /// choice already made for `signingPipeline` above. It's also load-bearing for correctness:
+    /// exactly one `ManifestInstaller` must exist app-wide, since two independent instances would
+    /// each generate their own leaf certificate under the *same* default Keychain tags and
+    /// invalidate each other's.
+    public let installer: ManifestInstaller
 
     public init(
         storage: SideforgeStorage,
@@ -27,7 +37,8 @@ public struct SideforgeDependencies {
         provisioningManager: ProvisioningManager,
         signingPipeline: SigningPipeline,
         libraryRepository: LibraryRepository,
-        catalogRegistry: CatalogRegistry
+        catalogRegistry: CatalogRegistry,
+        installer: ManifestInstaller
     ) {
         self.storage = storage
         self.credentialStore = credentialStore
@@ -37,6 +48,7 @@ public struct SideforgeDependencies {
         self.signingPipeline = signingPipeline
         self.libraryRepository = libraryRepository
         self.catalogRegistry = catalogRegistry
+        self.installer = installer
     }
 }
 

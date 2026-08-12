@@ -67,14 +67,28 @@ protocol AppSigningEngine {
 ### InstallKit
 
 ```swift
-protocol AppInstaller {
+protocol AppInstaller: Sendable {
     var identifier: String { get }
     var displayName: String { get }
-    func install(_ package: SignedPackage) async throws
+    func install(_ package: SignedPackage) async throws -> InstallHandoff
 }
+enum InstallHandoff: Sendable { case openURL(URL) }
 ```
 
-**Real constraint, not an implementation detail**: iOS gives a non-jailbroken, sideloaded app no private API to silently install another `.ipa`. The mechanism every comparable tool (AltStore, SideStore, Feather) actually uses is: serve the signed IPA plus an OTA `manifest.plist` over HTTPS from somewhere the device can reach (including an on-device `Network`-framework HTTP server), then open `itms-services://?action=download-manifest&url=...` and let iOS's built-in OTA installer take over. Phase 1 ships only the protocol and a placeholder that throws `.notImplemented`; a real `ManifestInstaller` is Phase 4 work.
+**Real constraint, not an implementation detail**: iOS gives a non-jailbroken, sideloaded app no private API to silently install another `.ipa`. The mechanism every comparable tool (AltStore, SideStore, Feather) actually uses is: serve the signed IPA plus an OTA `manifest.plist` over HTTPS from somewhere the device can reach, then open `itms-services://?action=download-manifest&url=...` and let iOS's built-in OTA installer take over. `AppInstaller.install(_:)` therefore returns an `InstallHandoff` rather than performing the handoff itself — actually opening the URL is a UI-layer action (`openURL`) that InstallKit, having no UIKit/SwiftUI dependency, correctly has no business doing.
+
+**`ManifestInstaller`** (Phase 4) is the real implementation, built from pieces `itms-services`'s HTTPS requirement forces to exist:
+
+- **`CertificateAuthority`**: Apple ships no certificate-authority/signing API on iOS (`SecCertificateCreateWithData` only *parses* an existing DER certificate), so this hand-builds a minimal self-signed X.509v3 root CA and a CA-issued TLS leaf certificate from scratch (`DER.swift` + `X509.swift`: just the ASN.1 primitives actually needed), signed with a real on-device-generated EC P-256 key via `SecKeyCreateSignature`. The CA is persisted in Keychain and reused indefinitely (10-year validity — root CAs are exempt from Apple's TLS certificate-lifetime policy). The **leaf is regenerated fresh on every call** rather than persisted: Apple enforces a ~398-day maximum validity for TLS *leaf* certificates (confirmed empirically via a real `SecTrustEvaluateWithError` rejection), and regenerating avoids ever having to detect/track that expiry (which iOS provides no reliable API for either — see `VaultKit/P12Importer.swift`'s equivalent gap).
+- **`LocalHTTPSServer`**: a loopback-only (`127.0.0.1`) HTTPS server built on `Network.framework`'s `NWListener`/`NWProtocolTLS`, with just enough hand-rolled HTTP/1.1 (GET-only, no Range, no keep-alive) to serve a small, freely-updatable table of routes. Not a general web server — one listener at a time, torn down and rebuilt on every `start`.
+- **`TrustProfileGenerator`** / **`OTAManifest`**: build the `.mobileconfig` trust profile and the OTA `manifest.plist`, both real `Codable`-backed plists (`PropertyListEncoder`, `.xml` format), not string templating.
+- **`itms-services://?action=download-manifest&url=...`** for app installs; a plain `https://.../*.mobileconfig` URL served with `Content-Type: application/x-apple-aspen-config` for the one-time trust setup.
+
+**A non-obvious, empirically-discovered gotcha worth documenting explicitly**: `QLPreviewController` (SwiftUI's `.quickLookPreview`) does **not** offer an "Install Profile" action for an arbitrary local `.mobileconfig` file — only Safari (or Mail) loading a URL with the correct `application/x-apple-aspen-config` content type triggers that flow. `InstallationSettingsView` therefore hands a *URL* to `openURL` (routed to Safari, since Sideforge claims no universal link for `127.0.0.1`), not a local file to QuickLook.
+
+**A second one**: `openURL` backgrounds Sideforge almost immediately once Safari (or the OS installer) takes over, and iOS suspends backgrounded apps within seconds — which kills `LocalHTTPSServer`'s listener mid-request unless the handoff is wrapped in a `UIApplication.beginBackgroundTask` (see `SideforgeUI/BackgroundHandoff.swift`). Without it, the failure mode isn't a certificate warning, it's Safari reporting "the server stopped responding" — confirmed by hitting it directly during development.
+
+**Real, unresolved verification gap**: neither the OTA install handoff nor the `.mobileconfig` trust-profile install can be exercised end-to-end in the iOS Simulator — there is no OS-level installer daemon or profile-install UI there, matching the same class of limitation as `itms-services` generally. `InstallKit`'s own test suite proves every component correct in isolation (certificate generation/validation against real `openssl`/`SecTrustEvaluateWithError`, the HTTPS server's real TLS round-trip, the manifest/profile content-types and structure); whether a real device's Settings app actually completes the profile install, or a real device's OTA installer actually completes an app install, can only be verified by a user on their own hardware.
 
 ### DownloadKit / CatalogKit
 
