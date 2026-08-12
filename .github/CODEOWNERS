@@ -1,0 +1,11 @@
+# Security-critical modules require review from a code owner before merge.
+# Replace @sideforge/maintainers with real GitHub usernames/teams once the
+# repository has more than one maintainer.
+
+/Packages/SigningKit/          @sideforge/maintainers
+/Packages/VaultKit/            @sideforge/maintainers
+/Packages/InstallKit/          @sideforge/maintainers
+/Packages/GuardKit/            @sideforge/maintainers
+/.github/workflows/            @sideforge/maintainers
+/THIRD_PARTY_NOTICES.md        @sideforge/maintainers
+/SECURITY.md                   @sideforge/maintainers

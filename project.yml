@@ -1,0 +1,89 @@
+name: Sideforge
+options:
+  bundleIdPrefix: com.sideforge
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+configs:
+  Debug: debug
+  Release: release
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    DEVELOPMENT_TEAM: CWW8FA548L
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    GENERATE_INFOPLIST_FILE: YES
+    INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    INFOPLIST_KEY_CFBundleDisplayName: Sideforge
+    INFOPLIST_KEY_UIRequiresFullScreen: NO
+
+packages:
+  SideforgeCore:
+    path: Packages/SideforgeCore
+  VaultKit:
+    path: Packages/VaultKit
+  GuardKit:
+    path: Packages/GuardKit
+  SigningKit:
+    path: Packages/SigningKit
+  InstallKit:
+    path: Packages/InstallKit
+  DownloadKit:
+    path: Packages/DownloadKit
+  CatalogKit:
+    path: Packages/CatalogKit
+  SideforgeUI:
+    path: Packages/SideforgeUI
+
+targets:
+  Sideforge:
+    type: application
+    platform: iOS
+    sources:
+      - path: App/SideforgeApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sideforge.app
+        PRODUCT_NAME: Sideforge
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    dependencies:
+      - package: SideforgeCore
+      - package: VaultKit
+      - package: GuardKit
+      - package: SigningKit
+      - package: InstallKit
+      - package: DownloadKit
+      - package: CatalogKit
+      - package: SideforgeUI
+
+  SideforgeTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: App/SideforgeAppTests
+    dependencies:
+      - target: Sideforge
+      - package: SideforgeCore
+      - package: VaultKit
+      - package: GuardKit
+      - package: SigningKit
+      - package: InstallKit
+      - package: CatalogKit
+
+schemes:
+  Sideforge:
+    build:
+      targets:
+        Sideforge: all
+        SideforgeTests: [test]
+    test:
+      config: Debug
+      targets:
+        - SideforgeTests
+    run:
+      config: Debug

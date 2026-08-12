@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Pull requests (including from forks) never receive repository secrets here —
+# this workflow only builds and tests, it never touches signing credentials.
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build & Test
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Show available destinations
+        run: xcodebuild -scheme Sideforge -showdestinations
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -scheme Sideforge \
+            -destination 'platform=iOS Simulator,name=iPhone 16 Pro' \
+            build | xcbeautify || xcodebuild \
+              -scheme Sideforge \
+              -destination 'platform=iOS Simulator,name=iPhone 16 Pro' \
+              build
+
+      - name: Test
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -scheme Sideforge \
+            -destination 'platform=iOS Simulator,name=iPhone 16 Pro' \
+            test | xcbeautify || xcodebuild \
+              -scheme Sideforge \
+              -destination 'platform=iOS Simulator,name=iPhone 16 Pro' \
+              test
+
+  package-tests:
+    name: Package tests (${{ matrix.package }})
+    runs-on: macos-15
+    strategy:
+      matrix:
+        package:
+          - SideforgeCore
+          - VaultKit
+          - GuardKit
+          - SigningKit
+          - InstallKit
+          - DownloadKit
+          - CatalogKit
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer
+      - name: swift test
+        working-directory: Packages/${{ matrix.package }}
+        run: swift test

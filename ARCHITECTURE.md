@@ -1,0 +1,106 @@
+# Architecture
+
+## Goals
+
+- **Modular, not monolithic.** No single giant app target. Each concern (catalog parsing, downloading, static analysis, signing, installation, secure storage, UI) is a separate local Swift package with an explicit, protocol-shaped public API.
+- **Dependency injection over singletons.** Concrete implementations are constructed once, at the app's composition root, and handed to consumers as protocol values through SwiftUI's environment or plain initializers. No module reaches for global mutable state.
+- **Security-critical modules are isolated and testable.** `SigningKit`, `VaultKit`, and `InstallKit` in particular are designed so their business logic can be unit tested without touching the Keychain, a real certificate, or a real device.
+- **Guard is independent of Signing.** Static analysis must be able to run on an IPA before the user has picked — or even owns — a signing identity. `GuardKit` has no dependency on `SigningKit`. `SigningKit` may depend on `GuardKit`'s inspectors (e.g. to reuse Mach-O/signature inspection for post-signing verification), but never the reverse.
+
+## Module graph
+
+```
+SideforgeCore  (models, persistence, networking primitives, logging, errors — no dependencies)
+   ↑
+   ├── VaultKit        (Keychain, LocalAuthentication, certificate/profile storage)
+   ├── GuardKit         (static analysis: archive/Mach-O/plist/entitlement/permission/
+   │                      network-indicator inspection, risk scoring — no SigningKit dep)
+   ├── DownloadKit      (download manager, state machine)
+   └── CatalogKit       (source providers → normalized CatalogApp)
+   ↑
+SigningKit  (deps: SideforgeCore, VaultKit, GuardKit)
+   ↑
+InstallKit  (deps: SideforgeCore)
+   ↑
+SideforgeUI  (deps: all of the above — SwiftUI views only, no business logic of its own)
+   ↑
+SideforgeApp  (the @main app target: composition root + Assets.xcassets + Info.plist)
+```
+
+Each arrow is a Swift package dependency declared in `Package.swift`; there is no way for a lower module to import a higher one — the build fails if that direction is attempted. `Packages/<Module>/Sources/<Module>` holds the implementation; `Packages/<Module>/Tests/<Module>Tests` holds Swift Testing suites.
+
+### SideforgeCore
+
+Shared vocabulary every other module depends on:
+
+- **Models** — `CatalogApp`, `CatalogSource`, `SourceTrust`, `IPAManifest`, `ProvenanceRecord`, `LibraryEntry` (SwiftData `@Model`), `PipelineState`.
+- **Persistence** — thin SwiftData/FileManager boundary; business logic elsewhere never touches SwiftData types directly, it goes through a small repository protocol.
+- **Networking** — a typed, minimal URLSession wrapper other modules build on (no third-party HTTP client).
+- **Logging** — one `OSLog`-backed `Logger` per subsystem, exposed via `Log.<subsystem>`. Nothing sensitive (P12 passwords, private keys, full entitlement dumps) is ever logged — see SECURITY.md.
+- **Errors** — `SideforgeError`, a structured error protocol every module's own error enum conforms to, so the UI can always show an explanation instead of `Error -1`.
+- **Utilities** — small, dependency-free helpers (hashing convenience, byte formatting).
+- **Activity** — `ActivityRecord`, `ActivityKind`, and an `@Observable @MainActor` `ActivityStore` that other modules post progress events into. Phase 1's store is in-memory; persistence is added when DownloadKit/SigningKit have real work to report.
+
+### VaultKit
+
+Owns everything that touches a private key or biometric prompt: `SecureCredentialStore` (Keychain-backed, never plaintext), `CertificateVault` (imported `.p12`/`.mobileprovision` metadata + secure references), `BiometricAuthenticating` (LocalAuthentication wrapper for "require Face ID before signing"). No other module talks to `Security`/`LocalAuthentication` directly.
+
+### GuardKit
+
+Sideforge's static analysis engine. `RiskEngine` turns a list of rule-based `GuardFinding`s into a `GuardReport` with an explainable score and one of `RiskClassification`'s cases — **never** a bare "safe." `MalwareRuleScanner` is a protocol today; a YARA-backed implementation is Phase 7 work (see ROADMAP.md). Guard's inspectors work on raw bytes/plists/Mach-O structures and never require a signing identity to run.
+
+### SigningKit
+
+`AppSigningEngine` is the only thing the rest of Sideforge knows about signing:
+
+```swift
+protocol AppSigningEngine {
+    func sign(application: URL, configuration: SigningConfiguration) async throws -> SigningResult
+    func verify(application: URL) async throws -> SignatureVerification
+}
+```
+
+`ZsignSigningEngine` is the concrete implementation, wrapping the vendored `Zsign-Package` dependency (see THIRD_PARTY_NOTICES.md for provenance and the open licensing question on its Swift wrapper layer). Swapping in a different signing engine later means writing a new `AppSigningEngine` conformance — nothing above this layer changes.
+
+### InstallKit
+
+```swift
+protocol AppInstaller {
+    var identifier: String { get }
+    var displayName: String { get }
+    func install(_ package: SignedPackage) async throws
+}
+```
+
+**Real constraint, not an implementation detail**: iOS gives a non-jailbroken, sideloaded app no private API to silently install another `.ipa`. The mechanism every comparable tool (AltStore, SideStore, Feather) actually uses is: serve the signed IPA plus an OTA `manifest.plist` over HTTPS from somewhere the device can reach (including an on-device `Network`-framework HTTP server), then open `itms-services://?action=download-manifest&url=...` and let iOS's built-in OTA installer take over. Phase 1 ships only the protocol and a placeholder that throws `.notImplemented`; a real `ManifestInstaller` is Phase 4 work.
+
+### DownloadKit / CatalogKit
+
+`CatalogKit` normalizes AltStore sources, GitHub releases, direct IPA URLs, local file imports, and future signed Sideforge sources into one `CatalogApp` shape via a `SourceProvider` protocol — the UI never branches on where an app came from. `DownloadKit` owns the download state machine (`queued → downloading → downloaded → …`) independent of what triggered the download. Both are scaffolded with protocols in Phase 1; real network parsing is Phase 5.
+
+### SideforgeUI
+
+SwiftUI only. Four root destinations — Discover, Library, Activity, Settings — each a thin view over state owned by observable types constructed at the composition root and passed down. Phase 1 ships the navigation shell with real (not "TODO") empty states; feature screens land in Phase 6.
+
+### SideforgeApp
+
+The actual Xcode app target. `SideforgeAppApp` (`@main`) is the composition root: it constructs the concrete `VaultKit`/`GuardKit`/`ActivityStore` instances and injects them into `SideforgeUI`'s root view via the SwiftUI environment. It owns `Assets.xcassets` and `Info.plist`; it contains no business logic.
+
+## Storage layout
+
+```
+Sideforge/
+├── Originals/     # unmodified downloaded/imported IPAs
+├── Signed/        # Sideforge-signed IPAs — never overwrites Originals/
+├── Imports/        # user-picked files awaiting processing
+├── Reports/        # persisted GuardReport JSON
+├── Cache/          # re-derivable data (thumbnails, parsed manifests)
+├── Temporary/     # extraction workspaces, cleaned aggressively
+└── Rules/          # bundled + user YARA-equivalent rule packages (Phase 7)
+```
+
+Certificates and private key material never live in this tree in plaintext — see VaultKit above and SECURITY.md.
+
+## Operation / Activity model
+
+Every long-running action (download, Guard scan, sign, install) is represented as an `ActivityRecord` with a `PipelineState`. Modules never talk to the UI directly; they post state transitions to `ActivityStore`, and `SideforgeUI` observes it. This is what lets a user navigate away from a screen without losing progress.

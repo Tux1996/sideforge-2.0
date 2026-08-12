@@ -1,0 +1,42 @@
+## Xcode
+build/
+DerivedData/
+*.xcuserstate
+*.xcuserdatad/
+*.xcscmblueprint
+*.xccheckout
+xcuserdata/
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+## XcodeGen output — generated from project.yml, never hand-edited or committed.
+## Run `xcodegen generate` after cloning or after editing project.yml.
+*.xcodeproj/
+
+## Swift Package Manager
+.swiftpm/
+.build/
+Packages/*/.build/
+Packages/*/.swiftpm/
+
+## Sideforge runtime storage (never commit user data, certificates, or signed apps)
+.sideforge/
+Sideforge/Originals/
+Sideforge/Signed/
+Sideforge/Imports/
+Sideforge/Cache/
+Sideforge/Temporary/
+*.p12
+*.pfx
+*.mobileprovision
+
+## macOS
+.DS_Store
+
+## Secrets — must never be committed
+*.env
+.env.*
+secrets.json

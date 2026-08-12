@@ -1,0 +1,15 @@
+{
+  "originHash" : "d9f30a21a78717bb253679921943d51e29bf5834937a8c544a703efc37282c9b",
+  "pins" : [
+    {
+      "identity" : "openssl",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/krzyzanowskim/OpenSSL",
+      "state" : {
+        "revision" : "4b1188ba947ddc23d03b13096b9e44b804e146c9",
+        "version" : "3.6.3000"
+      }
+    }
+  ],
+  "version" : 3
+}
