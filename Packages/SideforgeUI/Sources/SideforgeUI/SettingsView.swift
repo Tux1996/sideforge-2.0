@@ -47,20 +47,23 @@ struct SettingsView: View {
         }
 
         /// The colored square behind each row's icon, iOS Settings-app style — purely a visual
-        /// grouping cue, not semantically tied to risk colors (which stay reserved for actual
-        /// Guard verdicts, never decoration). Drawn entirely from the Sideforge brand palette
-        /// (`ForgePalette.swift`) rather than an arbitrary system-color rainbow — the app's own
-        /// highlight identity, not a clone of iOS Settings' color wheel. `.gray` stays for the
-        /// two genuinely neutral, non-highlighted utility rows.
+        /// grouping cue, chosen for variety and legibility, not semantically tied to risk colors
+        /// (which stay reserved for actual Guard verdicts, never decoration). Deliberately a
+        /// varied system-color rainbow scoped to just this screen, not the Sideforge Orange
+        /// brand palette (`ForgePalette.swift`) everything else in the app draws from — Settings'
+        /// icon chips are the one place distinguishing many rows at a glance wins over brand
+        /// consistency.
         var iconTint: Color {
             switch self {
-            case .certificates, .signingDefaults, .about: .accentColor
-            case .provisioningProfiles, .installation, .openSourceLicenses: .moltenHighlight
-            case .devices, .downloads: .hotMetal
-            case .sources, .privacy: .ember
-            case .guardSettings, .security: .deepEmber
-            case .reputationProviders, .appearance: .forgeGlow
-            case .storage, .advanced: .gray
+            case .certificates, .provisioningProfiles, .signingDefaults: .indigo
+            case .devices, .installation: .cyan
+            case .sources, .downloads: .orange
+            case .guardSettings, .reputationProviders: .teal
+            case .storage: .gray
+            case .privacy, .security: .blue
+            case .appearance: .pink
+            case .advanced: .gray
+            case .openSourceLicenses, .about: .brown
             }
         }
 
