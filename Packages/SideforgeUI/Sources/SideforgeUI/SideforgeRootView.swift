@@ -11,6 +11,7 @@ public struct SideforgeRootView: View {
     /// Shown once per cold launch (not persisted) — unlike `hasCompletedOnboarding`, the splash
     /// is a launch moment, not a one-time-ever flow.
     @State private var isShowingSplash = true
+    @AppStorage(AppearanceSettings.colorSchemeKey) private var colorSchemeRaw = AppearanceSettings.ColorSchemePreference.system.rawValue
 
     public init(activityStore: ActivityStore, dependencies: SideforgeDependencies) {
         self.activityStore = activityStore
@@ -49,5 +50,6 @@ public struct SideforgeRootView: View {
         }
         .environment(activityStore)
         .environment(\.sideforgeDependencies, dependencies)
+        .preferredColorScheme(AppearanceSettings.ColorSchemePreference(rawValue: colorSchemeRaw)?.resolved)
     }
 }

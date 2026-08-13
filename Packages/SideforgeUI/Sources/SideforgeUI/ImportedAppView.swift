@@ -1,4 +1,5 @@
 import GuardKit
+import SideforgeCore
 import SwiftUI
 
 /// What was learned about a freshly imported IPA — spec item 31's app detail screen / item 32's
@@ -12,6 +13,10 @@ struct ImportedAppView: View {
     @Environment(\.sideforgeDependencies) private var dependencies
     @State private var isPresentingSignSheet = false
     @State private var signSuccessMessage: String?
+    @State private var isShowingHighRiskConfirmation = false
+    @State private var reputationFinding: GuardFinding?
+    @State private var isCheckingReputation = false
+    @State private var reputationErrorMessage: String?
 
     var body: some View {
         List {
@@ -57,6 +62,37 @@ struct ImportedAppView: View {
                         }
                     }
                     .padding(.vertical, 2)
+                }
+            }
+
+            Section("Reputation") {
+                if let reputationFinding {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(reputationFinding.title).font(.subheadline.bold())
+                        Text(reputationFinding.explanation).font(.caption).foregroundStyle(.secondary)
+                        if let evidence = reputationFinding.evidence, !evidence.isEmpty {
+                            Text(evidence).font(.caption2).foregroundStyle(.tertiary)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                } else if dependencies?.currentReputationProvider() != nil {
+                    Button {
+                        Task { await checkReputation() }
+                    } label: {
+                        if isCheckingReputation {
+                            ProgressView()
+                        } else {
+                            Text("Check Reputation")
+                        }
+                    }
+                    .disabled(isCheckingReputation)
+                    if let reputationErrorMessage {
+                        Text(reputationErrorMessage).font(.caption).foregroundStyle(.red)
+                    }
+                } else {
+                    Text("No reputation provider configured. Enable one in Settings → Reputation Providers — Sideforge only ever sends a SHA-256 hash, never the file itself.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
 
@@ -125,7 +161,7 @@ struct ImportedAppView: View {
             }
 
             Section {
-                Button("Sign…") { isPresentingSignSheet = true }
+                Button("Sign…") { signButtonTapped() }
             }
         }
         .navigationTitle(state.manifest.displayName)
@@ -147,6 +183,53 @@ struct ImportedAppView: View {
             Button("OK") { signSuccessMessage = nil }
         } message: {
             Text(signSuccessMessage ?? "")
+        }
+        .confirmationDialog(
+            "\(state.report.classification.displayName): Sign Anyway?",
+            isPresented: $isShowingHighRiskConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Sign Anyway", role: .destructive) { isPresentingSignSheet = true }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Sideforge Guard classified this app \(state.report.classification.displayName) — review the findings above before proceeding. Turn this confirmation off in Settings → Sideforge Guard.")
+        }
+    }
+
+    private var isHighRiskOrKnownThreat: Bool {
+        state.report.classification == .highRisk || state.report.classification == .knownThreat
+    }
+
+    private func signButtonTapped() {
+        if GuardSettings.requireConfirmationForHighRisk, isHighRiskOrKnownThreat {
+            isShowingHighRiskConfirmation = true
+        } else {
+            isPresentingSignSheet = true
+        }
+    }
+
+    private func checkReputation() async {
+        guard let dependencies, let provider = dependencies.currentReputationProvider() else { return }
+        isCheckingReputation = true
+        reputationErrorMessage = nil
+        defer { isCheckingReputation = false }
+
+        do {
+            guard let result = try await provider.lookupReputation(sha256: state.originalSHA256) else {
+                reputationFinding = GuardFinding(
+                    id: "reputation.no-data",
+                    polarity: .informational,
+                    severity: .informational,
+                    title: "No reputation data",
+                    explanation: "\(provider.name) has no record of this file's hash.",
+                    scoreImpact: 0
+                )
+                return
+            }
+            reputationFinding = ReputationThresholdPolicy().finding(for: result)
+            PrivacyActivityLog.record(providerName: provider.name, sha256: state.originalSHA256, dependencies: dependencies)
+        } catch {
+            reputationErrorMessage = (error as? any SideforgeError)?.userFacingMessage ?? error.localizedDescription
         }
     }
 }

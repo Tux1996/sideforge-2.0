@@ -113,8 +113,20 @@ struct SettingsView: View {
                     SourcesView()
                 case .reputationProviders:
                     ReputationProvidersView()
+                case .signingDefaults:
+                    SigningDefaultsView()
+                case .guardSettings:
+                    SideforgeGuardSettingsView()
+                case .downloads:
+                    DownloadsView()
+                case .storage:
+                    StorageView()
+                case .privacy:
+                    PrivacyView()
                 case .security:
                     SecurityRulesView()
+                case .appearance:
+                    AppearanceView()
                 case .about:
                     AboutView()
                 case .openSourceLicenses:

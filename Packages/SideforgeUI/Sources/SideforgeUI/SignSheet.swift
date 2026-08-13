@@ -175,12 +175,36 @@ struct SignSheet: View {
     private func loadDefaults() async {
         certificates = (try? await dependencies.certificateVault.certificates()) ?? []
         profiles = (try? await dependencies.certificateVault.provisioningProfiles()) ?? []
-        selectedCertificateID = try? await dependencies.certificateManager.defaultCertificate()?.id
-        selectedProfileID = try? await dependencies.provisioningManager.defaultProfile(
-            forBundleIdentifier: state.manifest.bundleIdentifier,
-            teamIdentifier: nil
-        )?.id
-        if !certificates.isEmpty { isAdHoc = false }
+
+        // A pinned Signing Defaults preference wins when it still points at something real;
+        // otherwise fall back to SigningKit's own "newest non-expired" heuristic exactly as
+        // before — pinning a since-deleted certificate/profile should never produce a dead end.
+        if let pinnedCertificateID = SigningDefaultsSettings.preferredCertificateID,
+           certificates.contains(where: { $0.id == pinnedCertificateID }) {
+            selectedCertificateID = pinnedCertificateID
+        } else {
+            selectedCertificateID = try? await dependencies.certificateManager.defaultCertificate()?.id
+        }
+
+        if let pinnedProfileID = SigningDefaultsSettings.preferredProvisioningProfileID,
+           profiles.contains(where: { $0.id == pinnedProfileID }) {
+            selectedProfileID = pinnedProfileID
+        } else {
+            selectedProfileID = try? await dependencies.provisioningManager.defaultProfile(
+                forBundleIdentifier: state.manifest.bundleIdentifier,
+                teamIdentifier: nil
+            )?.id
+        }
+
+        if SigningDefaultsSettings.alwaysUseAdHoc {
+            isAdHoc = true
+        } else if !certificates.isEmpty {
+            isAdHoc = false
+        }
+
+        if SigningDefaultsSettings.defaultToAdvancedMode {
+            mode = .advanced
+        }
     }
 
     /// Entry point for the "Sign" button. Checks whether this app is already in the Library

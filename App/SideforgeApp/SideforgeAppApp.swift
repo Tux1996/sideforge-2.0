@@ -88,7 +88,13 @@ final class AppDependencies {
         libraryRepository = SwiftDataLibraryRepository(modelContext: modelContainer.mainContext)
 
         sourceRepository = JSONSourceRepository(storage: storage)
-        downloadManager = URLSessionDownloadManager(activityStore: activityStore)
+
+        // `DownloadSettings.maxConcurrentDownloads` (Settings → Downloads) only takes effect
+        // here, at launch — `URLSessionDownloadManager` owns one `URLSession` for its lifetime,
+        // so there's no live-reconfiguration path once it's built.
+        let downloadConfiguration = URLSessionConfiguration.default
+        downloadConfiguration.httpMaximumConnectionsPerHost = DownloadSettings.maxConcurrentDownloads
+        downloadManager = URLSessionDownloadManager(activityStore: activityStore, configuration: downloadConfiguration)
         guardReportStore = GuardReportStore(storage: storage)
 
         // Bundled starter rules (see `BundledMalwareRules`) are seeded as an ordinary file the
