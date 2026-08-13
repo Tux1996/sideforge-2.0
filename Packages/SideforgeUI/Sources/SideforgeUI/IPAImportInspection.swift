@@ -22,6 +22,14 @@ enum IPAImportInspection {
         try FileManager.default.copyItem(at: sourceFileURL, to: destinationURL)
 
         let workspace = try dependencies.storage.makeTemporaryWorkspace()
+        // Nothing downstream references the extraction workspace after `StructuralInspector
+        // .inspect` returns below — `ImportedAppState` only carries `originalIPAURL` (in
+        // `Originals/`, untouched by this), the parsed manifest, and the Guard report. Signing
+        // later does its own separate extraction into its own separate workspace via
+        // `SigningPipeline`, which already cleans up after itself the same way. This one didn't,
+        // until Phase 8's storage review caught it — every app a user imported or even just
+        // browsed-and-downloaded left a full extracted copy here forever.
+        defer { try? FileManager.default.removeItem(at: workspace) }
 
         // Loaded fresh from disk on every inspection rather than cached anywhere — `Rules/` is
         // the single source of truth, so a rule file the user just imported in Settings takes

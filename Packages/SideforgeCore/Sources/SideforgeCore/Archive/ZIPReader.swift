@@ -198,7 +198,12 @@ public enum ZIPReader {
                 )
             }
 
-            let path = remaining.readString(at: 46, length: fileNameLength)
+            guard let path = remaining.readString(at: 46, length: fileNameLength) else {
+                throw ZIPError(
+                    userFacingMessage: "This archive's directory listing is corrupted.",
+                    technicalDetail: "Central directory entry at offset \(cursor - buffer.startIndex) declares a file name length (\(fileNameLength)) that doesn't fit in the remaining data"
+                )
+            }
             // Unix permissions live in the top 16 bits of external attributes when version-made-by's
             // upper byte indicates a Unix-producing tool (the common case for anything Xcode built).
             let unixMode = externalAttributes >> 16

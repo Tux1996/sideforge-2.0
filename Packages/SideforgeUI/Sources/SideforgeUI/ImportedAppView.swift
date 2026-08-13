@@ -95,8 +95,13 @@ struct ImportedAppView: View {
                                 }
                             }
                             Spacer()
+                            // Real accessibility gap, not just decoration: signed/unsigned here
+                            // is conveyed only by icon shape + color, with no text equivalent
+                            // anywhere in the row — a VoiceOver user got "checkmark seal, image"
+                            // and a user who can't distinguish the color got nothing at all.
                             Image(systemName: framework.isSigned ? "checkmark.seal" : "xmark.seal")
                                 .foregroundStyle(framework.isSigned ? .green : .secondary)
+                                .accessibilityLabel(framework.isSigned ? "Signed" : "Not signed")
                         }
                     }
                 }

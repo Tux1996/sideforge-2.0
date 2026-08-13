@@ -18,6 +18,12 @@ func beginLocalServerHandoffBackgroundTask() -> UIBackgroundTaskIdentifier {
     // `beginBackgroundTask` call it's passed to — a plain `var` captured before that assignment
     // completes trips Swift 6's "sending risks a data race" check. A small reference-type box
     // sidesteps it: the closure captures the box itself, and `box.id` is filled in afterward.
+    // Phase 8 concurrency review: `@unchecked` is justified here, not just asserted — both
+    // writers of `box.id` run on the main thread. `beginBackgroundTask` itself is called (and
+    // returns, completing the assignment below) from this function's caller, always a SwiftUI
+    // view action (implicitly main-actor); Apple documents the expiration handler as always
+    // invoked on the main thread too. There's no actual concurrent access, only a mutation
+    // pattern the type system can't prove is single-threaded on its own.
     final class Box: @unchecked Sendable {
         var id: UIBackgroundTaskIdentifier = .invalid
     }

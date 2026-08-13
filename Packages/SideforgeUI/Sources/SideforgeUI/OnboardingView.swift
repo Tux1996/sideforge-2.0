@@ -46,6 +46,7 @@ struct OnboardingView: View {
                         Image(systemName: pageContent.systemImage)
                             .font(.system(size: 64))
                             .foregroundStyle(pageContent.tint.gradient)
+                            .accessibilityHidden(true) // redundant with the title text below
                         Text(pageContent.title)
                             .font(.title.bold())
                             .multilineTextAlignment(.center)

@@ -30,12 +30,21 @@ struct SecurityDiffView: View {
                             Spacer()
                             Image(systemName: "arrow.right")
                                 .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
                             Spacer()
                             VStack(alignment: .trailing) {
                                 Text("This Update").font(.caption).foregroundStyle(.secondary)
                                 RiskBadge(classification: diff.currentClassification)
                             }
                         }
+                        // Grouped into one VoiceOver stop with a single clear sentence — the
+                        // ungrouped default would read "Previous, Moderate Risk, arrow right
+                        // image, This Update, Elevated Risk" as five separate, disconnected
+                        // announcements for what's really one comparison.
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(
+                            "Previous: \(diff.previousClassification.displayName). This update: \(diff.currentClassification.displayName)."
+                        )
                         Text(scoreDeltaSummary)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(diff.scoreDelta < 0 ? .red : .secondary)

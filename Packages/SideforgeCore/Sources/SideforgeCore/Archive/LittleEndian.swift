@@ -17,9 +17,16 @@ extension Data {
         return value
     }
 
-    func readString(at offset: Int, length: Int) -> String {
+    /// `nil` when `offset`/`length` (both potentially attacker-controlled — ZIP central
+    /// directory fields are read straight from the archive) would slice outside this data's
+    /// actual bounds. `Data`'s subscript traps on an out-of-range `Range` rather than throwing,
+    /// so this bounds check has to happen *before* slicing, not be left to a do/catch.
+    func readString(at offset: Int, length: Int) -> String? {
+        guard offset >= 0, length >= 0 else { return nil }
         let base = startIndex + offset
-        return String(decoding: self[base..<(base + length)], as: UTF8.self)
+        let end = base + length
+        guard base <= endIndex, end <= endIndex else { return nil }
+        return String(decoding: self[base..<end], as: UTF8.self)
     }
 
     /// Searches backward for `signature`'s bytes. Used to find the End-Of-Central-Directory

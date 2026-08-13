@@ -31,6 +31,7 @@ struct CertificatesView: View {
                         Image(systemName: certificate.isExpired ? "xmark.seal.fill" : "checkmark.seal.fill")
                             .font(.title3)
                             .foregroundStyle(expiryColor(for: certificate))
+                            .accessibilityHidden(true) // redundant with the "Expired/Expires" text below
                         VStack(alignment: .leading, spacing: 2) {
                             Text(certificate.displayName).font(.headline)
                             Text(certificate.subjectSummary).font(.caption).foregroundStyle(.secondary)

@@ -32,6 +32,7 @@ struct SourcesView: View {
                             .foregroundStyle(.white)
                             .frame(width: 32, height: 32)
                             .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .accessibilityHidden(true) // redundant with the Label(source.kind.displayName) below
                         VStack(alignment: .leading, spacing: 2) {
                             Text(source.name).font(.headline)
                             Label(source.kind.displayName, systemImage: source.trust.systemImage)

@@ -17,9 +17,9 @@ This rule is absolute and applies to every string Sideforge ever shows a user:
 
 Sideforge treats all of the following as adversarial input or attack surface:
 
-- Malicious or malformed IPA/ZIP archives, including ZIP bombs and path-traversal entries during extraction (extraction is bounded by size and file-count limits — see `GuardKit.ArchiveInspector`)
+- Malicious or malformed IPA/ZIP archives, including ZIP bombs and path-traversal entries during extraction (extraction is bounded by size and file-count limits — see `GuardKit.ArchiveInspector`). **Verified, not just designed for**: Phase 8's hardening pass found and fixed a real crash — a ZIP central-directory entry with a declared file-name length longer than the actual remaining bytes trapped the process instead of failing cleanly (`Data.readString(at:length:)` sliced with no bounds check). Fixed in `SideforgeCore/Archive/LittleEndian.swift`/`ZIPReader.swift`, and covered by `ZIPReaderFuzzTests` — a deterministic regression test plus a systematic truncation/byte-flip sweep over a real fixture archive, asserting every malformed variant either extracts or throws, never traps.
 - Malformed or malicious `Info.plist` values
-- Malformed Mach-O binaries
+- Malformed Mach-O binaries — `MachOInspector`/`MachOLoadCommands`/`EntitlementsExtractor` were already bounds-checked before Phase 8 (every offset validated against the read buffer's actual length before slicing), confirmed rather than assumed via `GuardKit`'s `MalformedInputFuzzTests` (truncation/byte-flip/random-byte sweeps against real `codesign`-signed fixtures)
 - Malicious or spoofed source/catalog metadata (a source declaring a hash/bundle ID that doesn't match the download is a **Source Integrity Failure**, surfaced explicitly, never silently continued past)
 - Compromised source feeds
 - Malicious or malformed malware-detection rule files — Sideforge's rule engine (`GuardKit.RuleFileLoader`) only ever loads files the user explicitly imports via the Files picker, or the bundled starter set; there is no remote/automatic rule-package fetch mechanism as of Phase 7, so there is nothing to cryptographically verify yet. A malformed individual rule is skipped with a diagnostic rather than failing the whole load, but this is a parsing-robustness guarantee, not a trust/integrity one — if a future phase adds remote rule distribution, that will need its own signature verification before this line can honestly claim one exists
@@ -33,7 +33,7 @@ Sideforge treats all of the following as adversarial input or attack surface:
 
 - P12 passwords, private keys, and other signing secrets are **never** written to `UserDefaults`, SwiftData, JSON, application logs, analytics, or source control. They live in the iOS Keychain via `VaultKit.SecureCredentialStore` only.
 - Diagnostic logs are exportable but redact sensitive fields before they ever reach disk.
-- Optional "Require Face ID/Touch ID before signing" is available via `VaultKit.BiometricAuthenticating`.
+- Optional "Require Face ID/Touch ID before signing" is available via `VaultKit.BiometricAuthenticating` — **honestly noted (Phase 8 audit): this protocol and its real `LocalAuthenticationBiometricAuthenticator` implementation exist, but nothing in `SideforgeUI` actually calls it yet.** It's an unimplemented UI feature, not a bug — the code path is simply never reached, so there's no missing-`NSFaceIDUsageDescription`-crash risk today, but the gate itself doesn't protect anything in the shipped app.
 
 ## Network privacy
 
@@ -42,9 +42,13 @@ Sideforge treats all of the following as adversarial input or attack surface:
 - **Deep Analysis** (uploading the actual IPA) is **not implemented as of Phase 7** — deliberately cut rather than shipped without real per-use consent UX and, for the private-server case, a real server to verify the flow against. `ReputationProvider`'s protocol has no upload method at all today, so this isn't a dormant/hidden capability — it doesn't exist in the codebase yet.
 - A visible privacy activity log for outbound reputation requests is not yet implemented; each request is a direct, synchronous call the user themselves triggered by having a provider configured, not a background/silent process.
 
+**Phase 8 privacy audit, confirmed by reading every call site rather than assumed**: every `Log.*` call that touches a credential (`VaultKit/KeychainCredentialStore.swift`) logs only the Keychain *key name*, under OSLog's `.private` privacy annotation (redacted from the unified log unless a developer explicitly opts into seeing their own device's private logs) — never a secret value. No Info.plist privacy usage-description string is missing: Sideforge doesn't touch camera/microphone/photos/contacts/location, and `InstallKit.LocalHTTPSServer` binds loopback (`127.0.0.1`) only, which doesn't trigger iOS's local-network permission prompt (that's for Bonjour/subnet discovery, not a pure loopback bind).
+
 ## Licensing
 
 Sideforge's own top-level `LICENSE` is **intentionally not yet set**. `SigningKit` vendors `claration/Zsign-Package`, whose `package` branch (the one with an actual `Package.swift`) bundles Swift/Objective-C++ wrapper files that carry header attribution to Feather (`samara`, `HAHALOSAH`) — Feather is GPL-3.0 — inside a repository whose root `LICENSE` file states MIT. It has not been established that those specific wrapper files were relicensed when merged into that fork. See `THIRD_PARTY_NOTICES.md` for the full detail. Until this is resolved with the upstream maintainers, Sideforge is distributed without a project license (the legally conservative default), rather than asserting MIT and being wrong. This is tracked as an open item — do not resolve it by guessing.
+
+**Still unresolved as of Phase 8** (re-checked, not silently dropped — this is the project's one standing open item, seven phases after it was first flagged in Phase 1): nobody has yet contacted `claration` or the original Feather authors to confirm the wrapper files' actual license. This needs a maintainer to actually reach out; no amount of further code auditing resolves it.
 
 ## Repository controls
 
