@@ -1,7 +1,6 @@
 import CatalogKit
 import DownloadKit
 import GuardKit
-import InstallKit
 import SideforgeCore
 import SideforgeUI
 import SigningKit
@@ -48,8 +47,6 @@ final class AppDependencies {
     let signingEngine: AppSigningEngine = ZsignSigningEngine()
     let entitlementManager: EntitlementManager = DefaultEntitlementManager()
     let signingPipeline: SigningPipeline
-
-    let installer = ManifestInstaller()
 
     let modelContainer: ModelContainer
     let libraryRepository: LibraryRepository
@@ -117,10 +114,10 @@ final class AppDependencies {
             signingPipeline: signingPipeline,
             libraryRepository: libraryRepository,
             catalogRegistry: catalogRegistry,
-            installer: installer,
             sourceRepository: sourceRepository,
             downloadManager: downloadManager,
-            guardReportStore: guardReportStore
+            guardReportStore: guardReportStore,
+            biometricAuthenticator: biometricAuthenticator
         )
     }
 }

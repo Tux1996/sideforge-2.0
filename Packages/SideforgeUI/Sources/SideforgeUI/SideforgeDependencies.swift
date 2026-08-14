@@ -21,15 +21,6 @@ public struct SideforgeDependencies {
     public let signingPipeline: SigningPipeline
     public let libraryRepository: LibraryRepository
     public let catalogRegistry: CatalogRegistry
-    /// Concrete, not the `AppInstaller` existential — Settings' trust-status check and profile
-    /// preview need `ManifestInstaller`-specific API (`currentTrustAnchor()`,
-    /// `checkTrustStatus()`) that isn't part of the general `AppInstaller` protocol. There's only
-    /// one production install mechanism today, so this is the same "expose the concrete type"
-    /// choice already made for `signingPipeline` above. It's also load-bearing for correctness:
-    /// exactly one `ManifestInstaller` must exist app-wide, since two independent instances would
-    /// each generate their own leaf certificate under the *same* default Keychain tags and
-    /// invalidate each other's.
-    public let installer: ManifestInstaller
     public let sourceRepository: SourceRepository
     /// Concrete, same "expose the concrete type when the protocol doesn't cover what the UI
     /// needs" reasoning as `installer` above — `DownloadManager`'s protocol stays source-
@@ -38,6 +29,10 @@ public struct SideforgeDependencies {
     public let downloadManager: URLSessionDownloadManager
     /// Persists/loads Guard reports for the Security Diff feature — see `GuardReportStore`.
     public let guardReportStore: GuardReportStore
+    /// Backs Settings → Advanced's "Require Face ID/Touch ID Before Signing" toggle — see
+    /// `VaultKit.BiometricAuthenticating`'s own doc comment, which named this exact preference
+    /// since Phase 1. Constructed at the composition root but had no UI caller until now.
+    public let biometricAuthenticator: BiometricAuthenticating
 
     public init(
         storage: SideforgeStorage,
@@ -48,10 +43,10 @@ public struct SideforgeDependencies {
         signingPipeline: SigningPipeline,
         libraryRepository: LibraryRepository,
         catalogRegistry: CatalogRegistry,
-        installer: ManifestInstaller,
         sourceRepository: SourceRepository,
         downloadManager: URLSessionDownloadManager,
-        guardReportStore: GuardReportStore
+        guardReportStore: GuardReportStore,
+        biometricAuthenticator: BiometricAuthenticating
     ) {
         self.storage = storage
         self.credentialStore = credentialStore
@@ -61,10 +56,10 @@ public struct SideforgeDependencies {
         self.signingPipeline = signingPipeline
         self.libraryRepository = libraryRepository
         self.catalogRegistry = catalogRegistry
-        self.installer = installer
         self.sourceRepository = sourceRepository
         self.downloadManager = downloadManager
         self.guardReportStore = guardReportStore
+        self.biometricAuthenticator = biometricAuthenticator
     }
 }
 
@@ -101,9 +96,26 @@ extension SideforgeDependencies {
             return PrivateServerAnalysisProvider(baseURL: baseURL)
         }
     }
+
+    /// Same "read settings fresh, return nil when unconfigured" shape as
+    /// `currentReputationProvider()` above — see `RelayInstallSettings`'s doc comment for why
+    /// Install moved off the on-device install mechanism to a user-configured relay server.
+    public func currentInstaller() -> (any AppInstaller)? {
+        guard let baseURL = RelayInstallSettings.baseURL else { return nil }
+        return RelayInstaller(baseURL: baseURL, sharedSecretProvider: { [credentialStore] in
+            guard let secret = try await credentialStore.retrieveString(forKey: RelayInstallSettings.sharedSecretCredentialKey) else {
+                throw RelayInstallConfigurationError(userFacingMessage: "No relay shared secret is configured — add one in Settings → Installation.")
+            }
+            return secret
+        })
+    }
 }
 
 private struct ReputationProviderConfigurationError: SideforgeError {
+    let userFacingMessage: String
+}
+
+private struct RelayInstallConfigurationError: SideforgeError {
     let userFacingMessage: String
 }
 
@@ -126,6 +138,22 @@ public enum ReputationSettings {
     public static var privateServerURL: URL? {
         get { UserDefaults.standard.string(forKey: privateServerURLKey).flatMap(URL.init(string:)) }
         set { UserDefaults.standard.set(newValue?.absoluteString, forKey: privateServerURLKey) }
+    }
+}
+
+/// Where Sideforge's Install feature gets a real, publicly-trusted-HTTPS origin to upload a
+/// signed IPA to and install from — see `InstallKit.RelayInstaller`'s doc comment for why this
+/// replaced the original on-device self-signed-CA design (confirmed via real-device testing:
+/// `itms-services://` refuses to fetch from a certificate that isn't chained to Apple's
+/// factory-trusted root list). The relay server is the user's own infrastructure, not something
+/// Sideforge operates — same "off/unconfigured by default" posture as `ReputationSettings`.
+public enum RelayInstallSettings {
+    private static let baseURLKey = "relayInstallBaseURL"
+    public static let sharedSecretCredentialKey = "relay.install.sharedSecret"
+
+    public static var baseURL: URL? {
+        get { UserDefaults.standard.string(forKey: baseURLKey).flatMap(URL.init(string:)) }
+        set { UserDefaults.standard.set(newValue?.absoluteString, forKey: baseURLKey) }
     }
 }
 

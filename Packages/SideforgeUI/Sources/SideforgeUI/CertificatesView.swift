@@ -103,10 +103,16 @@ struct CertificatesView: View {
 
         do {
             let data = try Data(contentsOf: url)
+            // The certificate's own subject summary (e.g. "Apple Development: MAURICE L
+            // CUNNINGHAM") makes a far more useful default name than the .p12's filename — most
+            // export flows (Keychain Access included) don't name the file after the identity
+            // inside it, so falling back to the filename here would routinely show something as
+            // unhelpful as "Certificates" instead of who the certificate actually belongs to.
+            let metadata = try P12Importer.readCertificateMetadata(p12Data: data, password: password)
             _ = try await dependencies.certificateVault.importCertificate(
                 p12Data: data,
                 password: password,
-                displayName: url.deletingPathExtension().lastPathComponent
+                displayName: metadata.subjectSummary
             )
             await reload()
         } catch {

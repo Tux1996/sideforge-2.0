@@ -3,8 +3,7 @@ import Foundation
 
 /// Signs a Sideforge Source feed — a maintainer-only tool, never called by the app at runtime
 /// (the app only ever verifies, via `SideforgeSourceVerifier`). Uses `CryptoKit.Curve25519
-/// .Signing` — native, no third-party dependency, already used elsewhere in this codebase for
-/// other asymmetric crypto (`InstallKit.CertificateAuthority`'s EC P-256 work).
+/// .Signing` — native, no third-party dependency.
 ///
 /// Signs the **raw fetched feed bytes** exactly as a client receives them, not a re-serialized
 /// or field-blanked version of the JSON. Blanking a `signature` field inside the document before

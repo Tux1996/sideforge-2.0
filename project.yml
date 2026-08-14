@@ -21,6 +21,9 @@ settings:
     INFOPLIST_KEY_UILaunchScreen_Generation: YES
     INFOPLIST_KEY_CFBundleDisplayName: Sideforge
     INFOPLIST_KEY_UIRequiresFullScreen: NO
+    # Required by iOS for any Face ID prompt (Touch ID needs no such key) — backs Settings →
+    # Advanced's optional "Require Face ID/Touch ID Before Signing" gate.
+    INFOPLIST_KEY_NSFaceIDUsageDescription: "Sideforge can ask for Face ID right before signing an app, if you turn that on in Settings → Advanced."
 
 packages:
   SideforgeCore:

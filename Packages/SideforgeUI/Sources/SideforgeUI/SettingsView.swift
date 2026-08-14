@@ -108,7 +108,7 @@ struct SettingsView: View {
                 case .provisioningProfiles:
                     ProvisioningProfilesView()
                 case .installation:
-                    InstallationSettingsView()
+                    RelayInstallSettingsView()
                 case .sources:
                     SourcesView()
                 case .reputationProviders:
@@ -127,6 +127,8 @@ struct SettingsView: View {
                     SecurityRulesView()
                 case .appearance:
                     AppearanceView()
+                case .advanced:
+                    AdvancedView()
                 case .about:
                     AboutView()
                 case .openSourceLicenses:

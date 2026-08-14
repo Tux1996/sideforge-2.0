@@ -233,6 +233,13 @@ struct SignSheet: View {
         defer { isSigning = false }
 
         do {
+            // Settings → Advanced's "Require Face ID/Touch ID Before Signing" — an *optional*
+            // gate (spec item 5), so it only ever adds friction when biometrics are actually
+            // available; it never blocks signing on a device without Face ID/Touch ID enrolled.
+            if AdvancedSettings.requireBiometricsBeforeSigning, dependencies.biometricAuthenticator.canAuthenticate() {
+                try await dependencies.biometricAuthenticator.authenticate(reason: "Authenticate to sign \(state.manifest.displayName)")
+            }
+
             let configuration = try await buildConfiguration()
             let output = try await dependencies.signingPipeline.sign(
                 originalIPAAt: state.originalIPAURL,
@@ -252,9 +259,9 @@ struct SignSheet: View {
             let entry = existingEntry ?? LibraryEntry(id: state.manifest.bundleIdentifier, name: state.manifest.displayName, bundleIdentifier: state.manifest.bundleIdentifier)
             entry.name = state.manifest.displayName
             entry.availableVersion = state.manifest.version
-            entry.originalIPAPath = state.originalIPAURL.path
+            entry.originalIPAPath = state.originalIPAURL.lastPathComponent
             entry.originalSHA256 = state.originalSHA256
-            entry.signedIPAPath = output.signedIPAURL.path
+            entry.signedIPAPath = output.signedIPAURL.lastPathComponent
             entry.signedSHA256 = output.signedSHA256
             entry.signingIdentityName = isAdHoc ? "Ad-Hoc" : selectedCertificate?.displayName
             entry.provisioningProfileName = selectedProfile?.name
@@ -273,7 +280,7 @@ struct SignSheet: View {
     /// Summarizes the entitlement diff (spec item 10) rather than just saying "Signed" — added/
     /// removed/changed counts, when there's a diff to report at all.
     private func successMessage(displayName: String, entitlementDiff: EntitlementDiff?) -> String {
-        var message = "Signed \(displayName). Installing isn't available yet — see Settings → Installation."
+        var message = "Signed \(displayName). Swipe left on it in Library to install."
         guard let entitlementDiff else { return message }
 
         let changed = entitlementDiff.entries.filter { $0.changeKind != .unchanged }

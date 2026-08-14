@@ -19,7 +19,7 @@ struct CatalogAppDetailView: View {
         List {
             Section {
                 HStack(spacing: 16) {
-                    AppIconView(name: app.name, size: 64)
+                    AppIconView(name: app.name, size: 64, iconURL: app.iconURL)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(app.name).font(.title3.bold())
                         if let developerName = app.developerName {

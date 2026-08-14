@@ -3,8 +3,7 @@ import SideforgeCore
 
 /// The real `DownloadManager`. A dedicated `URLSession` backed by a small `NSObject`-conforming
 /// delegate class — actors can't conform to `URLSessionDelegate` directly, so delegate callbacks
-/// hop into this actor via `Task { await manager?.handle...(...) }`, the same bridging shape
-/// `InstallKit/LocalHTTPSServer.swift` uses for its connection handling.
+/// hop into this actor via `Task { await manager?.handle...(...) }`.
 ///
 /// **Foreground only.** This is a plain `URLSessionConfiguration.default` session, not a true
 /// OS-level `URLSessionConfiguration.background` one — a background session needs a

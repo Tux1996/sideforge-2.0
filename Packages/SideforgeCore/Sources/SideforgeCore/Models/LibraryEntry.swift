@@ -15,8 +15,14 @@ public final class LibraryEntry {
     public var installedVersion: String?
     public var availableVersion: String?
     public var sourceID: String?
+    /// Filename within `SideforgeStorage.Directory.originals` — not an absolute path. Absolute
+    /// paths broke across app reinstalls/container migrations (confirmed empirically: a real
+    /// device reinstall during development left every existing entry's stored path pointing at a
+    /// container that no longer existed), the same reasoning `installedGuardReportPath` already
+    /// followed. Resolve via `dependencies.storage.url(for: .originals).appendingPathComponent(...)`.
     public var originalIPAPath: String?
     public var originalSHA256: String?
+    /// Filename within `SideforgeStorage.Directory.signed` — see `originalIPAPath`'s doc comment.
     public var signedIPAPath: String?
     public var signedSHA256: String?
     public var signingIdentityName: String?

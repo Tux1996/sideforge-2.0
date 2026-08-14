@@ -1,13 +1,13 @@
 import InstallKit
 import SideforgeCore
 import SwiftUI
+import UIKit
 
 /// Downloaded, signed, and installed apps — spec item 27. Reads real `LibraryEntry` records via
 /// `SideforgeCore.LibraryRepository`; entries appear once `SignSheet` successfully signs
 /// something. Rich actions (Re-sign, Update, Export, security report) are Phase 6 UI work.
 struct LibraryView: View {
     @Environment(\.sideforgeDependencies) private var dependencies
-    @Environment(\.openURL) private var openURL
     @Environment(ActivityStore.self) private var activityStore
     @State private var entries: [LibraryEntry] = []
     @State private var installingEntryID: String?
@@ -65,10 +65,11 @@ struct LibraryView: View {
         entries = (try? dependencies.libraryRepository.fetchAll()) ?? []
     }
 
-    /// Hands the OTA `itms-services://` link off to the system via `openURL` — the only way a
-    /// sideloaded app can trigger iOS's own installer (see ARCHITECTURE.md). Tapping this only
-    /// works on a real device: the iOS Simulator has no OS-level installer daemon to receive the
-    /// handoff at all.
+    /// Uploads the signed IPA to the user's configured relay server (see
+    /// `RelayInstallSettingsView`/`InstallKit.RelayInstaller` for why Install needs one at all),
+    /// then hands the real `itms-services://` link it returns off to the system via
+    /// `UIApplication.open`. Tapping this only works on a real device: the iOS Simulator has no
+    /// OS-level installer daemon to receive the handoff at all.
     ///
     /// The Activity record this posts deliberately never reaches `.installed` — once handed off,
     /// Sideforge has no way to learn whether the OS installer actually completed. It's left at
@@ -76,29 +77,46 @@ struct LibraryView: View {
     /// know.
     private func install(_ entry: LibraryEntry) async {
         guard let dependencies, let signedIPAPath = entry.signedIPAPath else { return }
+        guard let installer = dependencies.currentInstaller() else {
+            errorMessage = "Configure a relay server in Settings → Installation before installing."
+            return
+        }
         installingEntryID = entry.id
         defer { installingEntryID = nil }
 
         let recordID = activityStore.begin(
-            ActivityRecord(appName: entry.name, kind: .installation, state: .installing, statusDescription: "Preparing local install server…")
+            ActivityRecord(appName: entry.name, kind: .installation, state: .installing, statusDescription: "Uploading to relay server…")
         )
 
         do {
+            // `.lastPathComponent` handles both the current (filename-only) and legacy
+            // (absolute-path) forms of `signedIPAPath` correctly — a bare filename is its own
+            // last path component, so this isn't a version-specific branch, just a more robust
+            // read of whatever's stored.
+            let ipaURL = dependencies.storage.url(for: .signed).appendingPathComponent((signedIPAPath as NSString).lastPathComponent)
             let package = SignedPackage(
-                ipaURL: URL(fileURLWithPath: signedIPAPath),
+                ipaURL: ipaURL,
                 sha256: entry.signedSHA256 ?? "",
                 bundleIdentifier: entry.bundleIdentifier,
                 version: entry.availableVersion ?? entry.installedVersion ?? "",
                 displayName: entry.name
             )
-            let handoff = try await dependencies.installer.install(package)
+            let handoff = try await installer.install(package)
             guard case .openURL(let url) = handoff else { return }
-            beginLocalServerHandoffBackgroundTask()
             activityStore.update(id: recordID) {
                 $0.state = .installing
                 $0.statusDescription = "Handed off to the system installer."
             }
-            openURL(url)
+            // SwiftUI's `openURL` environment action — a fire-and-forget call with no completion
+            // handler — is unreliable for special URL schemes like `itms-services://` on recent
+            // iOS versions (confirmed via developer reports: `UIApplication.shared.open` without
+            // an explicit completion handler silently no-ops in the same way). Calling the UIKit
+            // API directly, with a completion handler, is the documented workaround.
+            await withCheckedContinuation { continuation in
+                UIApplication.shared.open(url, options: [:]) { _ in
+                    continuation.resume()
+                }
+            }
         } catch {
             let message = (error as? any SideforgeError)?.userFacingMessage ?? error.localizedDescription
             activityStore.update(id: recordID) {
