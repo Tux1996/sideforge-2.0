@@ -20,10 +20,7 @@ enum IPAImportInspection {
         // `Originals/`. Treating that as an import would delete the destination and then try to
         // copy from the file it just deleted — losing the only copy of the original.
         if sourceFileURL.standardizedFileURL != destinationURL.standardizedFileURL {
-            if FileManager.default.fileExists(atPath: destinationURL.path) {
-                try FileManager.default.removeItem(at: destinationURL)
-            }
-            try FileManager.default.copyItem(at: sourceFileURL, to: destinationURL)
+            try await copyOriginal(from: sourceFileURL, to: destinationURL)
         }
 
         let workspace = try dependencies.storage.makeTemporaryWorkspace()
@@ -61,5 +58,15 @@ enum IPAImportInspection {
             entitlements: result.entitlements,
             iconURL: iconURL
         )
+    }
+
+    /// Copying a large IPA is real disk I/O. Declared `nonisolated` + `async` so it runs on the
+    /// cooperative pool rather than blocking the main actor the caller is on — before this, a
+    /// big import froze the UI for the length of the copy.
+    private nonisolated static func copyOriginal(from source: URL, to destination: URL) async throws {
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.removeItem(at: destination)
+        }
+        try FileManager.default.copyItem(at: source, to: destination)
     }
 }

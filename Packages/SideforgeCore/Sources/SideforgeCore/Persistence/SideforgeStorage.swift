@@ -48,4 +48,18 @@ public struct SideforgeStorage: Sendable {
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         return workspace
     }
+
+    /// Files that live in `Cache/` for convenience but are *not* re-derivable: the user's list of
+    /// added sources and the privacy activity log. "Clear Cache" used to wipe the whole
+    /// directory, which silently deleted every source the user had added.
+    public static let persistentCacheFileNames: Set<String> = ["sources.json", "privacy-activity-log.json"]
+
+    /// Deletes everything in `Cache/` that can be re-fetched or re-computed (cached catalog
+    /// feeds and the like), keeping `persistentCacheFileNames`.
+    public func clearDisposableCache() {
+        let contents = (try? FileManager.default.contentsOfDirectory(at: url(for: .cache), includingPropertiesForKeys: nil)) ?? []
+        for item in contents where !Self.persistentCacheFileNames.contains(item.lastPathComponent) {
+            try? FileManager.default.removeItem(at: item)
+        }
+    }
 }

@@ -36,7 +36,47 @@ struct CatalogAppDetailView: View {
                 if let version = app.version {
                     LabeledContent("Version", value: version)
                 }
+                if let size = app.declaredSizeInBytes, size > 0 {
+                    LabeledContent("Size", value: ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+                }
+                if let minimumOS = app.minimumOSVersion, !minimumOS.isEmpty {
+                    LabeledContent("Requires iOS", value: minimumOS)
+                }
                 LabeledContent("Source", value: app.source.name)
+
+                if !OSRequirement.isMet(minimumOS: app.minimumOSVersion, currentOS: OSRequirement.currentOSVersionString) {
+                    Label(
+                        "Needs iOS \(app.minimumOSVersion ?? "") — this device runs \(OSRequirement.currentOSVersionString). It likely won't launch here.",
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                }
+            }
+
+            if !app.screenshotURLs.isEmpty {
+                Section("Preview") {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(app.screenshotURLs, id: \.self) { url in
+                                AsyncImage(url: url) { phase in
+                                    switch phase {
+                                    case .success(let image):
+                                        image.resizable().scaledToFit()
+                                    case .failure:
+                                        Image(systemName: "photo").foregroundStyle(.secondary)
+                                    default:
+                                        ProgressView()
+                                    }
+                                }
+                                .frame(height: 300)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                    }
+                    .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
+                }
             }
 
             if let summary = app.summary, !summary.isEmpty {

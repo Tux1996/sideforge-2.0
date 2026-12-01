@@ -100,6 +100,7 @@ struct SourcesView: View {
     private func remove(_ source: CatalogSource) async {
         guard let dependencies else { return }
         try? await dependencies.sourceRepository.removeSource(id: source.id)
+        CatalogCache(storage: dependencies.storage).remove(sourceID: source.id)
         await reload()
     }
 

@@ -2,6 +2,7 @@ import GuardKit
 import SideforgeCore
 import SigningKit
 import SwiftUI
+import UniformTypeIdentifiers
 import VaultKit
 
 /// Spec items 23/24's Basic and Advanced Signing Modes. `SigningConfiguration` (`SigningKit`)
@@ -42,6 +43,11 @@ struct SignSheet: View {
     @State private var removeExistingProvisioning = false
     @State private var dylibPathsToInject = ""
     @State private var dylibIdentifiersToRemove = ""
+    @State private var isPickingEntitlements = false
+    @State private var isPickingDylibs = false
+    /// Where files picked for this signing run were copied (security-scoped picker URLs can't be
+    /// handed to the signing engine as plain paths). Removed once signing finishes or the sheet closes.
+    @State private var pickedAssetsWorkspace: URL?
 
     private enum Mode: String, CaseIterable {
         case basic = "Basic"
@@ -78,6 +84,11 @@ struct SignSheet: View {
                                     Text(certificate.displayName).tag(Optional(certificate.id))
                                 }
                             }
+                            if certificates.first(where: { $0.id == selectedCertificateID })?.isExpired == true {
+                                Label("This certificate has expired — apps signed with it won't install.", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
+                            }
                         }
                     }
                     Section("Provisioning Profile") {
@@ -89,6 +100,11 @@ struct SignSheet: View {
                                 ForEach(profiles) { profile in
                                     Text(profile.name).tag(Optional(profile.id))
                                 }
+                            }
+                            if profiles.first(where: { $0.id == selectedProfileID })?.isExpired == true {
+                                Label("This provisioning profile has expired — apps signed with it won't install.", systemImage: "exclamationmark.triangle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.orange)
                             }
                         }
                     }
@@ -102,7 +118,12 @@ struct SignSheet: View {
                 } header: {
                     Text("Customize")
                 } footer: {
-                    Text("Leave blank to keep the app's own bundle identifier and name.")
+                    if isBundleIdentifierOverrideInvalid {
+                        Text("That isn't a valid bundle identifier — use letters, digits, and hyphens separated by dots, like com.example.app.")
+                            .foregroundStyle(.red)
+                    } else {
+                        Text("Leave blank to keep the app's own bundle identifier and name.")
+                    }
                 }
 
                 if mode == .advanced {
@@ -113,16 +134,29 @@ struct SignSheet: View {
                     }
 
                     Section {
-                        TextField("Entitlements File Path", text: $entitlementsFilePath)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
+                        LabeledContent("Entitlements File") {
+                            Text(entitlementsFilePath.isEmpty ? "None" : (entitlementsFilePath as NSString).lastPathComponent)
+                                .foregroundStyle(.secondary)
+                        }
+                        Button("Choose Entitlements File…") { isPickingEntitlements = true }
+                        if !entitlementsFilePath.isEmpty {
+                            Button("Remove Entitlements File", role: .destructive) { entitlementsFilePath = "" }
+                        }
                         Toggle("Remove Existing Provisioning", isOn: $removeExistingProvisioning)
                     } header: {
                         Text("Entitlements & Provisioning")
                     }
 
                     Section {
-                        TextField("Paths to inject, one per line", text: $dylibPathsToInject, axis: .vertical)
+                        ForEach(injectedDylibPaths, id: \.self) { path in
+                            Text((path as NSString).lastPathComponent)
+                        }
+                        .onDelete { offsets in
+                            var paths = injectedDylibPaths
+                            paths.remove(atOffsets: offsets)
+                            dylibPathsToInject = paths.joined(separator: "\n")
+                        }
+                        Button("Add Dylib to Inject…") { isPickingDylibs = true }
                         TextField("Identifiers to remove, one per line", text: $dylibIdentifiersToRemove, axis: .vertical)
                     } header: {
                         Text("Dynamic Libraries")
@@ -145,7 +179,7 @@ struct SignSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Sign") { Task { await sign() } }
-                        .disabled(isSigning || (!isAdHoc && selectedCertificateID == nil))
+                        .disabled(isSigning || (!isAdHoc && selectedCertificateID == nil) || isBundleIdentifierOverrideInvalid)
                 }
             }
             .disabled(isSigning)
@@ -155,6 +189,17 @@ struct SignSheet: View {
                 }
             }
             .task { await loadDefaults() }
+            .onDisappear { cleanUpPickedAssets() }
+            .fileImporter(isPresented: $isPickingEntitlements, allowedContentTypes: [.propertyList, .xml]) { result in
+                if case .success(let url) = result { importEntitlements(url) }
+            }
+            .fileImporter(
+                isPresented: $isPickingDylibs,
+                allowedContentTypes: [UTType(filenameExtension: "dylib") ?? .data],
+                allowsMultipleSelection: true
+            ) { result in
+                if case .success(let urls) = result { importDylibs(urls) }
+            }
             .sensoryFeedback(.success, trigger: didSignSuccessfully)
             .sheet(isPresented: $isShowingSecurityDiff) {
                 if let pendingSecurityDiff {
@@ -170,6 +215,53 @@ struct SignSheet: View {
                 }
             }
         }
+    }
+
+    private var isBundleIdentifierOverrideInvalid: Bool {
+        let trimmed = bundleIdentifierOverride.trimmingCharacters(in: .whitespaces)
+        return !trimmed.isEmpty && !BundleIdentifierValidator.isValid(trimmed)
+    }
+
+    private var injectedDylibPaths: [String] {
+        dylibPathsToInject.split(separator: "\n").map { String($0) }.filter { !$0.isEmpty }
+    }
+
+    /// Copies a picked file somewhere the signing engine can read it by plain path — a
+    /// security-scoped picker URL is only valid while access is held, and the engine takes paths.
+    private func copyIntoPickedAssets(_ url: URL) throws -> URL {
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+        let workspace = try pickedAssetsWorkspace ?? dependencies.storage.makeTemporaryWorkspace()
+        pickedAssetsWorkspace = workspace
+        let destination = workspace.appendingPathComponent(url.lastPathComponent)
+        if FileManager.default.fileExists(atPath: destination.path) {
+            try FileManager.default.removeItem(at: destination)
+        }
+        try FileManager.default.copyItem(at: url, to: destination)
+        return destination
+    }
+
+    private func importEntitlements(_ url: URL) {
+        do {
+            entitlementsFilePath = try copyIntoPickedAssets(url).path
+        } catch {
+            errorMessage = "Couldn't read that entitlements file: \(error.localizedDescription)"
+        }
+    }
+
+    private func importDylibs(_ urls: [URL]) {
+        do {
+            let copied = try urls.map { try copyIntoPickedAssets($0).path }
+            dylibPathsToInject = (injectedDylibPaths + copied).joined(separator: "\n")
+        } catch {
+            errorMessage = "Couldn't read that dylib: \(error.localizedDescription)"
+        }
+    }
+
+    private func cleanUpPickedAssets() {
+        guard let pickedAssetsWorkspace else { return }
+        try? FileManager.default.removeItem(at: pickedAssetsWorkspace)
+        self.pickedAssetsWorkspace = nil
     }
 
     private func loadDefaults() async {

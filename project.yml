@@ -103,6 +103,8 @@ targets:
       - path: App/SideforgeUITests
     dependencies:
       - package: SideforgeUI
+      - package: SideforgeCore
+      - package: GuardKit
       - package: VaultKit
 
 schemes:

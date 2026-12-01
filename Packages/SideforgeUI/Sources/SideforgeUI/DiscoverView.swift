@@ -21,6 +21,10 @@ struct DiscoverView: View {
     @State private var isLoadingCatalog = false
     @State private var isPresentingAddSource = false
     @State private var searchText = ""
+    @State private var libraryEntries: [LibraryEntry] = []
+    /// Tab switches re-run `.task`; without this, every visit to Discover refetched every source.
+    /// Pull-to-refresh and adding a source still reload.
+    @State private var hasLoadedOnce = false
 
     private static let ipaContentType = UTType(filenameExtension: "ipa") ?? .data
 
@@ -29,6 +33,7 @@ struct DiscoverView: View {
         return apps.filter {
             $0.name.localizedCaseInsensitiveContains(searchText)
                 || ($0.developerName?.localizedCaseInsensitiveContains(searchText) ?? false)
+                || $0.source.name.localizedCaseInsensitiveContains(searchText)
         }
     }
 
@@ -41,6 +46,8 @@ struct DiscoverView: View {
                     } description: {
                         Text("Add a source or import an IPA directly to start browsing apps.")
                     } actions: {
+                        Button("Add Recommended Sources") { Task { await addRecommendedSources() } }
+                            .buttonStyle(.borderedProminent)
                         Button("Add Source") { isPresentingAddSource = true }
                         Button("Import IPA") { isImporting = true }
                             .disabled(isProcessingImport)
@@ -58,16 +65,7 @@ struct DiscoverView: View {
                         }
                         ForEach(filteredApps) { app in
                             NavigationLink(value: app) {
-                                HStack(spacing: 12) {
-                                    AppIconView(name: app.name, size: 44, iconURL: app.iconURL)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(app.name).font(.headline)
-                                        if let developerName = app.developerName {
-                                            Text(developerName).font(.caption).foregroundStyle(.secondary)
-                                        }
-                                    }
-                                }
-                                .padding(.vertical, 4)
+                                CatalogAppRow(app: app, status: CatalogLibraryMatcher.status(for: app, in: libraryEntries))
                             }
                         }
                     }
@@ -130,29 +128,73 @@ struct DiscoverView: View {
             } message: {
                 Text(importErrorMessage ?? "")
             }
-            .task { await loadCatalog() }
+            .task {
+                guard !hasLoadedOnce else { return }
+                hasLoadedOnce = true
+                await loadCatalog()
+            }
         }
     }
 
+    /// Stale-while-revalidate: whatever each source returned last time shows immediately, every
+    /// source is then refreshed *concurrently* (one slow or dead feed no longer holds up the rest),
+    /// and a source that fails keeps showing its cached apps next to its error note instead of
+    /// vanishing from the list.
     private func loadCatalog() async {
         guard let dependencies else { return }
-        isLoadingCatalog = true
-        defer { isLoadingCatalog = false }
+        let cache = CatalogCache(storage: dependencies.storage)
+        let registry = dependencies.catalogRegistry
 
         let loadedSources = (try? await dependencies.sourceRepository.sources()) ?? []
         sources = loadedSources
+        libraryEntries = (try? dependencies.libraryRepository.fetchAll()) ?? []
+
+        if apps.isEmpty {
+            apps = loadedSources.flatMap { cache.apps(forSourceID: $0.id) ?? [] }
+        }
+
+        isLoadingCatalog = true
+        defer { isLoadingCatalog = false }
+
+        let results: [(index: Int, apps: [CatalogApp]?, errorMessage: String?)] = await withTaskGroup(
+            of: (Int, [CatalogApp]?, String?).self
+        ) { group in
+            for (index, source) in loadedSources.enumerated() {
+                group.addTask {
+                    do {
+                        return (index, try await registry.apps(for: source), nil)
+                    } catch {
+                        return (index, nil, (error as? any SideforgeError)?.userFacingMessage ?? error.localizedDescription)
+                    }
+                }
+            }
+            var collected: [(index: Int, apps: [CatalogApp]?, errorMessage: String?)] = []
+            for await result in group { collected.append((result.0, result.1, result.2)) }
+            return collected.sorted { $0.index < $1.index }
+        }
 
         var aggregatedApps: [CatalogApp] = []
         var errors: [String: String] = [:]
-        for source in loadedSources {
-            do {
-                aggregatedApps.append(contentsOf: try await dependencies.catalogRegistry.apps(for: source))
-            } catch {
-                errors[source.id] = (error as? any SideforgeError)?.userFacingMessage ?? error.localizedDescription
+        for result in results {
+            let source = loadedSources[result.index]
+            if let fetched = result.apps {
+                aggregatedApps.append(contentsOf: fetched)
+                cache.store(fetched, forSourceID: source.id)
+            } else {
+                aggregatedApps.append(contentsOf: cache.apps(forSourceID: source.id) ?? [])
+                errors[source.id] = result.errorMessage ?? "Couldn't load this source."
             }
         }
         apps = aggregatedApps
         sourceErrorMessages = errors
+    }
+
+    private func addRecommendedSources() async {
+        guard let dependencies else { return }
+        for source in RecommendedSources.all {
+            try? await dependencies.sourceRepository.addSource(source)
+        }
+        await loadCatalog()
     }
 
     private func addSource(_ source: CatalogSource) async {
@@ -187,6 +229,58 @@ struct DiscoverView: View {
         let didAccess = pickedURL.startAccessingSecurityScopedResource()
         defer { if didAccess { pickedURL.stopAccessingSecurityScopedResource() } }
         return try await IPAImportInspection.inspect(sourceFileURL: pickedURL, dependencies: dependencies)
+    }
+}
+
+/// One Discover row: icon, name, developer · version, the source it came from (coloured by trust),
+/// and — when the app is already in the Library — whether the catalog has an update.
+private struct CatalogAppRow: View {
+    let app: CatalogApp
+    let status: CatalogLibraryStatus
+
+    var body: some View {
+        HStack(spacing: 12) {
+            AppIconView(name: app.name, size: 48, iconURL: app.iconURL)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(app.name).font(.headline)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Label(app.source.name, systemImage: app.source.trust.systemImage)
+                        .font(.caption2)
+                        .foregroundStyle(app.source.trust.color)
+                        .lineLimit(1)
+                    statusBadge
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var subtitle: String {
+        [app.developerName, app.version.map { "v\($0)" }].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private var statusBadge: some View {
+        switch status {
+        case .notInLibrary:
+            EmptyView()
+        case .inLibrary:
+            Text("In Library")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.quaternary, in: Capsule())
+        case .updateAvailable:
+            Text("Update")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.orange.opacity(0.15), in: Capsule())
+        }
     }
 }
 

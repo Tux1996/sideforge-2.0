@@ -91,3 +91,22 @@ struct LibraryFilesTests {
         #expect(!FileManager.default.fileExists(atPath: orphan.path))
     }
 }
+
+struct ClearDisposableCacheTests {
+    @Test func keepsTheSourceListAndPrivacyLogButRemovesEverythingElse() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = try SideforgeStorage(rootURL: root)
+        let cache = storage.url(for: .cache)
+        try Data("[]".utf8).write(to: cache.appendingPathComponent("sources.json"))
+        try Data("[]".utf8).write(to: cache.appendingPathComponent("privacy-activity-log.json"))
+        try FileManager.default.createDirectory(at: cache.appendingPathComponent("catalog"), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: cache.appendingPathComponent("catalog/feed.json"))
+        try Data("x".utf8).write(to: cache.appendingPathComponent("stray.bin"))
+
+        storage.clearDisposableCache()
+
+        let remaining = Set(try FileManager.default.contentsOfDirectory(atPath: cache.path))
+        #expect(remaining == ["sources.json", "privacy-activity-log.json"])
+    }
+}

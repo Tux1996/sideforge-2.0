@@ -36,7 +36,7 @@ struct StorageView: View {
                 Button("Clear Temporary Files") { isPresentingClearTemporaryConfirmation = true }
                     .disabled(isClearingTemporary)
             } footer: {
-                Text("Both are safe to clear — Cache holds re-derivable data, Temporary holds extraction workspaces from in-progress or finished operations. Neither affects your imported/signed IPAs, certificates, or rule files.")
+                Text("Both are safe to clear — Cache holds re-fetchable data like downloaded catalog listings (your added sources are kept), Temporary holds extraction workspaces from in-progress or finished operations. Neither affects your imported/signed IPAs, certificates, or rule files.")
             }
 
             Section {
@@ -89,10 +89,16 @@ struct StorageView: View {
             isClearingTemporary = false
         }
 
-        let url = storage.url(for: directory)
-        if let contents = try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil) {
-            for item in contents {
-                try? FileManager.default.removeItem(at: item)
+        if directory == .cache {
+            // Keeps the user's added sources and the privacy log, which live in `Cache/` but
+            // aren't re-derivable — wiping the whole folder used to delete every source.
+            storage.clearDisposableCache()
+        } else {
+            let url = storage.url(for: directory)
+            if let contents = try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil) {
+                for item in contents {
+                    try? FileManager.default.removeItem(at: item)
+                }
             }
         }
         await reload()
