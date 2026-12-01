@@ -15,10 +15,10 @@ enum RecommendedSources {
             trust: .unverified
         ),
         CatalogSource(
-            id: "recommended.livecontainer",
-            name: "LiveContainer",
-            kind: .gitHubReleases,
-            feedURL: URL(string: "https://github.com/LiveContainer/LiveContainer"),
+            id: "recommended.sidestore-community",
+            name: "SideStore Community",
+            kind: .altSource,
+            feedURL: URL(string: "https://community-apps.sidestore.io/sidecommunity.json"),
             trust: .unverified
         ),
         CatalogSource(
