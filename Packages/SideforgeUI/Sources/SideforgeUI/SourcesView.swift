@@ -35,9 +35,7 @@ struct SourcesView: View {
                             .accessibilityHidden(true) // redundant with the Label(source.kind.displayName) below
                         VStack(alignment: .leading, spacing: 2) {
                             Text(source.name).font(.headline)
-                            Label(source.kind.displayName, systemImage: source.trust.systemImage)
-                                .font(.caption)
-                                .foregroundStyle(source.trust.color)
+                            TrustLabel(trust: source.trust, text: source.kind.displayName, font: .caption)
                             if let status = verificationStatuses[source.id] {
                                 Text(status.displayName)
                                     .font(.caption2)

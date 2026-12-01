@@ -126,6 +126,7 @@ SwiftUI only. Four root destinations â€” Discover, Library, Activity, Settings â
 - *Install progress.* `AppInstaller.install(_:progress:)`; `RelayInstaller` reports upload progress and pre-checks `/health` so an unreachable relay fails in seconds.
 - *Discover.* `CatalogKit.CatalogCache` (per-source, under `Cache/catalog/`, disposable) gives stale-while-revalidate: cached apps show instantly, sources refresh concurrently, a failing source keeps its cached apps. `SideforgeCore.VersionComparator` (numeric, `v`-prefix- and pre-release-aware) powers "Update available" against the Library. Detail screens show screenshots, size, and a minimum-iOS warning.
 - *Guard report.* Findings are ordered worst-first (`FindingOrdering`), carry severity glyphs, and the Sign button is pinned.
+- *Polish.* iOS 18+ gets `.sidebarAdaptable` tabs (a sidebar on iPad; iOS 17 keeps the bottom bar), the Guard score ring animates in, install handoff/errors have haptics, release notes render their Markdown, and `TrustLabel`/`RiskBadge` use an `HStack` instead of `Label` (inside a `List` row, `Label` reserves a wide icon column that left a large gap).
 - *Bug fixed along the way:* "Clear Cache" used to delete the whole of `Cache/`, including `sources.json` (the user's added sources) and the privacy log. `SideforgeStorage.clearDisposableCache()` now keeps `persistentCacheFileNames`.
 
 ### SideforgeApp

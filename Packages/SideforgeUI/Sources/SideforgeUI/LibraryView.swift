@@ -18,6 +18,8 @@ struct LibraryView: View {
     @State private var isPreparingResign = false
     @State private var resignSuccessMessage: String?
     @State private var setup: SetupStatus?
+    /// Bumped when iOS's installer has been opened, to drive a success haptic.
+    @State private var handoffCount = 0
 
     var body: some View {
         NavigationStack {
@@ -79,6 +81,8 @@ struct LibraryView: View {
                 }
             }
             .navigationTitle("Library")
+            .sensoryFeedback(.success, trigger: handoffCount)
+            .sensoryFeedback(.error, trigger: errorMessage) { _, new in new != nil }
             .onAppear(perform: reload)
             .overlay {
                 if isPreparingResign {
@@ -252,6 +256,7 @@ struct LibraryView: View {
             // "installed" — see `PipelineState.handedOff`.
             activityStore.update(id: recordID) {
                 if didOpen {
+                    handoffCount += 1
                     $0.state = .handedOff
                     $0.fractionCompleted = 1
                     $0.statusDescription = "Handed off to iOS — confirm the install prompt."

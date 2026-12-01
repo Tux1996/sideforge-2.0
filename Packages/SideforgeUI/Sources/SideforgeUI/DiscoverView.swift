@@ -245,10 +245,7 @@ private struct CatalogAppRow: View {
                 Text(app.name).font(.headline)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
                 HStack(spacing: 8) {
-                    Label(app.source.name, systemImage: app.source.trust.systemImage)
-                        .font(.caption2)
-                        .foregroundStyle(app.source.trust.color)
-                        .lineLimit(1)
+                    TrustLabel(trust: app.source.trust, text: app.source.name)
                     statusBadge
                 }
             }

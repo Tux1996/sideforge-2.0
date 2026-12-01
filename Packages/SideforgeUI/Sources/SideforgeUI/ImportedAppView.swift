@@ -78,6 +78,16 @@ struct ImportedAppView: View {
         .background(.bar)
     }
 
+    /// A soft forge-glow wash behind the hero so the screen reads as Sideforge's, not stock.
+    private static var heroBackground: some View {
+        LinearGradient(
+            colors: [Color.forgeGlow.opacity(0.07), Color.moltenHighlight.opacity(0.02)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+        .background(Color(uiColor: .secondarySystemGroupedBackground))
+    }
+
     private func binding(for group: DetailGroup) -> Binding<Bool> {
         Binding(
             get: { expandedGroups.contains(group) },
@@ -117,6 +127,7 @@ struct ImportedAppView: View {
 
                 chips(proxy: proxy)
             }
+            .listRowBackground(Self.heroBackground)
 
             Section("Application") {
                 LabeledContent("Minimum OS", value: state.manifest.minimumOSVersion)
@@ -126,11 +137,12 @@ struct ImportedAppView: View {
             }
 
             Section("Integrity") {
-                LabeledContent("SHA-256") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("SHA-256").font(.subheadline)
                     Text(state.originalSHA256)
                         .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
                         .textSelection(.enabled)
-                        .multilineTextAlignment(.trailing)
                 }
                 .contextMenu {
                     Button("Copy SHA-256", systemImage: "doc.on.doc") {
@@ -256,6 +268,7 @@ struct ImportedAppView: View {
                 chip("Network", count: state.networkIndicators.count, group: .network, proxy: proxy)
             }
         }
+        .scrollClipDisabled()
         .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
     }
 

@@ -25,9 +25,7 @@ struct CatalogAppDetailView: View {
                         if let developerName = app.developerName {
                             Text(developerName).font(.subheadline).foregroundStyle(.secondary)
                         }
-                        Label(app.source.trust.displayName, systemImage: app.source.trust.systemImage)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(app.source.trust.color)
+                        TrustLabel(trust: app.source.trust, font: .caption.weight(.medium))
                     }
                     Spacer()
                 }
@@ -87,7 +85,8 @@ struct CatalogAppDetailView: View {
 
             if let releaseNotes = app.releaseNotes, !releaseNotes.isEmpty {
                 Section("Release Notes") {
-                    Text(releaseNotes)
+                    Text(Self.markdown(releaseNotes))
+                        .font(.callout)
                 }
             }
 
@@ -166,5 +165,12 @@ struct CatalogAppDetailView: View {
             }
             try? await Task.sleep(for: .milliseconds(200))
         }
+    }
+
+    /// GitHub release bodies and many AltStore feeds are Markdown ("**Commit:**", links). Inline
+    /// formatting and links are rendered; anything that fails to parse falls back to the plain text.
+    private static func markdown(_ text: String) -> AttributedString {
+        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
     }
 }

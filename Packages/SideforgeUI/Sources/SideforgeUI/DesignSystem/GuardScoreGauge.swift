@@ -9,6 +9,10 @@ struct GuardScoreGauge: View {
     let classification: RiskClassification
     var size: CGFloat = 88
 
+    /// What's currently drawn. Starts at zero and animates up to `fraction` on appear, so the
+    /// ring "fills in" instead of just being there.
+    @State private var displayedFraction: Double = 0
+
     private var fraction: Double {
         max(0, min(1, Double(score) / 100))
     }
@@ -18,10 +22,9 @@ struct GuardScoreGauge: View {
             Circle()
                 .stroke(classification.color.opacity(0.15), lineWidth: size * 0.09)
             Circle()
-                .trim(from: 0, to: fraction)
+                .trim(from: 0, to: displayedFraction)
                 .stroke(classification.color, style: StrokeStyle(lineWidth: size * 0.09, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-                .animation(.easeOut(duration: 0.4), value: fraction)
             VStack(spacing: 0) {
                 Text("\(score)")
                     .font(.system(size: size * 0.32, weight: .bold, design: .rounded))
@@ -32,6 +35,12 @@ struct GuardScoreGauge: View {
             }
         }
         .frame(width: size, height: size)
+        .onAppear {
+            withAnimation(.easeOut(duration: 0.9)) { displayedFraction = fraction }
+        }
+        .onChange(of: fraction) { _, newValue in
+            withAnimation(.easeOut(duration: 0.4)) { displayedFraction = newValue }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Guard score \(score) out of 100, \(classification.displayName)")
     }

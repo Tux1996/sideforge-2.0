@@ -8,10 +8,12 @@ struct RiskBadge: View {
     let classification: RiskClassification
 
     var body: some View {
-        Label {
-            Text(classification.displayName)
-        } icon: {
+        // An `HStack`, not `Label`: inside a `List` row `Label` reserves a wide fixed column for
+        // its icon, which pushed the text far from its glyph.
+        HStack(spacing: 6) {
             Image(systemName: classification.systemImage)
+                .accessibilityHidden(true)
+            Text(classification.displayName)
         }
         .font(.subheadline.weight(.semibold))
         .foregroundStyle(classification.color)

@@ -32,18 +32,7 @@ public struct SideforgeRootView: View {
                 }
                 .transition(.opacity)
             } else if hasCompletedOnboarding {
-                // iOS 17-compatible `tabItem` API. The newer `Tab(_:systemImage:)` builder needs
-                // iOS 18 — worth revisiting once the deployment target moves past 17.
-                TabView {
-                    DiscoverView()
-                        .tabItem { Label("Discover", systemImage: "safari") }
-                    LibraryView()
-                        .tabItem { Label("Library", systemImage: "square.stack") }
-                    ActivityView()
-                        .tabItem { Label("Activity", systemImage: "arrow.triangle.2.circlepath") }
-                    SettingsView()
-                        .tabItem { Label("Settings", systemImage: "gearshape") }
-                }
+                tabs
                 .transition(.opacity)
             } else {
                 OnboardingView {
@@ -102,6 +91,34 @@ public struct SideforgeRootView: View {
                 }
             } catch {
                 openErrorMessage = (error as? any SideforgeError)?.userFacingMessage ?? error.localizedDescription
+            }
+        }
+    }
+}
+
+extension SideforgeRootView {
+    /// On iOS 18+ the tab bar adapts to a sidebar on iPad and other wide layouts; iOS 17 has no
+    /// such style, so it keeps the classic bottom `tabItem` bar there.
+    @ViewBuilder
+    fileprivate var tabs: some View {
+        if #available(iOS 18.0, *) {
+            TabView {
+                Tab("Discover", systemImage: "safari") { DiscoverView() }
+                Tab("Library", systemImage: "square.stack") { LibraryView() }
+                Tab("Activity", systemImage: "arrow.triangle.2.circlepath") { ActivityView() }
+                Tab("Settings", systemImage: "gearshape") { SettingsView() }
+            }
+            .tabViewStyle(.sidebarAdaptable)
+        } else {
+            TabView {
+                DiscoverView()
+                    .tabItem { Label("Discover", systemImage: "safari") }
+                LibraryView()
+                    .tabItem { Label("Library", systemImage: "square.stack") }
+                ActivityView()
+                    .tabItem { Label("Activity", systemImage: "arrow.triangle.2.circlepath") }
+                SettingsView()
+                    .tabItem { Label("Settings", systemImage: "gearshape") }
             }
         }
     }
