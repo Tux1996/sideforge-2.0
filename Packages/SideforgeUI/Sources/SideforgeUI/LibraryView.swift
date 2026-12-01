@@ -187,6 +187,7 @@ struct LibraryView: View {
             return
         }
         LibraryFiles.deleteFiles(for: entry, in: dependencies.storage)
+        ExpiryReminders.shared.cancel(bundleIdentifier: entry.bundleIdentifier)
         reload()
     }
 

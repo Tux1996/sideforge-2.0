@@ -372,6 +372,12 @@ struct SignSheet: View {
             entry.lastGuardClassification = state.report.classification.rawValue
             try dependencies.libraryRepository.insert(entry)
 
+            await ExpiryReminders.shared.schedule(
+                appName: entry.name,
+                bundleIdentifier: entry.bundleIdentifier,
+                expiresAt: entry.signingExpiresAt
+            )
+
             if let previousSignedFileName, previousSignedFileName != output.signedIPAURL.lastPathComponent {
                 try? FileManager.default.removeItem(
                     at: dependencies.storage.url(for: .signed).appendingPathComponent(previousSignedFileName)

@@ -20,6 +20,7 @@ public struct SideforgeRootView: View {
     public init(activityStore: ActivityStore, dependencies: SideforgeDependencies) {
         self.activityStore = activityStore
         self.dependencies = dependencies
+        ExpiryReminders.shared.activate()
     }
 
     public var body: some View {
