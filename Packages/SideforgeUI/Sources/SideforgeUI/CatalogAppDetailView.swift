@@ -14,6 +14,10 @@ struct CatalogAppDetailView: View {
     @State private var downloadProgress: Double?
     @State private var importedApp: ImportedAppState?
     @State private var errorMessage: String?
+    @State private var libraryStatus: CatalogLibraryStatus = .notInLibrary
+    /// True when the download was started from the Update button, so the review screen opens the
+    /// Sign sheet itself.
+    @State private var downloadIsUpdate = false
 
     var body: some View {
         List {
@@ -91,14 +95,33 @@ struct CatalogAppDetailView: View {
             }
 
             Section {
-                Button(action: startDownload) {
-                    if isDownloading {
+                if case .updateAvailable(let newVersion) = libraryStatus {
+                    Text("A newer version than the one in your Library is available. Updating downloads it, runs the Guard scan, shows you what changed, and opens signing.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Button {
+                        startDownload(asUpdate: true)
+                    } label: {
+                        if isDownloading && downloadIsUpdate {
+                            HStack {
+                                ProgressView(value: downloadProgress)
+                                Text(downloadProgress.map { "\(Int($0 * 100))%" } ?? "Downloading…")
+                            }
+                        } else {
+                            Label("Update to \(newVersion)", systemImage: "arrow.triangle.2.circlepath")
+                                .fontWeight(.semibold)
+                        }
+                    }
+                    .disabled(isDownloading)
+                }
+                Button(action: { startDownload(asUpdate: false) }) {
+                    if isDownloading && !downloadIsUpdate {
                         HStack {
                             ProgressView(value: downloadProgress)
                             Text(downloadProgress.map { "\(Int($0 * 100))%" } ?? "Downloading…")
                         }
                     } else {
-                        Text("Download")
+                        Text(libraryStatus == .notInLibrary ? "Download" : "Download Again")
                     }
                 }
                 .disabled(isDownloading)
@@ -113,13 +136,21 @@ struct CatalogAppDetailView: View {
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $importedApp) { state in
-            ImportedAppView(state: state)
+            ImportedAppView(state: state, autoPresentSign: downloadIsUpdate)
         }
+        .onAppear(perform: refreshLibraryStatus)
         .sensoryFeedback(.success, trigger: importedApp)
     }
 
-    private func startDownload() {
+    private func startDownload(asUpdate: Bool) {
+        downloadIsUpdate = asUpdate
         Task { await download() }
+    }
+
+    private func refreshLibraryStatus() {
+        guard let dependencies else { return }
+        let entries = (try? dependencies.libraryRepository.fetchAll()) ?? []
+        libraryStatus = CatalogLibraryMatcher.status(for: app, in: entries)
     }
 
     private func download() async {

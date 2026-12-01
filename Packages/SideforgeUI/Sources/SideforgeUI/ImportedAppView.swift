@@ -10,6 +10,10 @@ import UIKit
 /// backed by the same real `GuardReport` `RiskEngine` already computes, no new scoring logic.
 struct ImportedAppView: View {
     let state: ImportedAppState
+    /// Set when the user arrived via an "Update" button: the Sign sheet opens on its own (after
+    /// the normal high-risk confirmation, and the Security Diff inside it) so an update is
+    /// download → review → sign rather than a hunt for the Sign button. Guard still runs first.
+    var autoPresentSign = false
 
     @Environment(\.sideforgeDependencies) private var dependencies
     @State private var isPresentingSignSheet = false
@@ -19,6 +23,7 @@ struct ImportedAppView: View {
     @State private var isCheckingReputation = false
     @State private var reputationErrorMessage: String?
     @State private var expandedGroups: Set<DetailGroup> = []
+    @State private var didAutoPresentSign = false
 
     /// The collapsible detail sections the count chips jump to.
     private enum DetailGroup: String, Hashable {
@@ -32,6 +37,11 @@ struct ImportedAppView: View {
         .navigationTitle(state.manifest.displayName)
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { signBar }
+        .task {
+            guard autoPresentSign, !didAutoPresentSign else { return }
+            didAutoPresentSign = true
+            signButtonTapped()
+        }
         .sheet(isPresented: $isPresentingSignSheet) {
             if let dependencies {
                 SignSheet(state: state, dependencies: dependencies) { message in
