@@ -12,6 +12,7 @@ struct LibraryView: View {
     @State private var entries: [LibraryEntry] = []
     @State private var installingEntryID: String?
     @State private var errorMessage: String?
+    @State private var entryPendingDeletion: LibraryEntry?
 
     var body: some View {
         NavigationStack {
@@ -35,13 +36,27 @@ struct LibraryView: View {
                             }
                         }
                         .padding(.vertical, 4)
-                        .swipeActions {
+                        .swipeActions(edge: .trailing) {
+                            Button("Delete", role: .destructive) {
+                                entryPendingDeletion = entry
+                            }
                             if entry.signedIPAPath != nil {
                                 Button("Install") {
                                     Task { await install(entry) }
                                 }
                                 .tint(.blue)
                                 .disabled(installingEntryID == entry.id)
+                            }
+                        }
+                        .contextMenu {
+                            if entry.signedIPAPath != nil {
+                                Button("Install", systemImage: "arrow.down.app") {
+                                    Task { await install(entry) }
+                                }
+                                .disabled(installingEntryID == entry.id)
+                            }
+                            Button("Delete", systemImage: "trash", role: .destructive) {
+                                entryPendingDeletion = entry
                             }
                         }
                     }
@@ -57,12 +72,38 @@ struct LibraryView: View {
             } message: {
                 Text(errorMessage ?? "")
             }
+            .confirmationDialog(
+                "Delete \(entryPendingDeletion?.name ?? "this app")?",
+                isPresented: Binding(get: { entryPendingDeletion != nil }, set: { if !$0 { entryPendingDeletion = nil } }),
+                titleVisibility: .visible
+            ) {
+                Button("Delete", role: .destructive) {
+                    if let entry = entryPendingDeletion { delete(entry) }
+                    entryPendingDeletion = nil
+                }
+            } message: {
+                Text("Removes it from your Library and deletes its imported and signed files from this device. An already-installed copy on your phone isn't affected.")
+            }
         }
     }
 
     private func reload() {
         guard let dependencies else { return }
         entries = (try? dependencies.libraryRepository.fetchAll()) ?? []
+    }
+
+    /// Removes the Library row first and only then its files — if the database delete fails the
+    /// files are still there and the entry still works, rather than a row pointing at nothing.
+    private func delete(_ entry: LibraryEntry) {
+        guard let dependencies else { return }
+        do {
+            try dependencies.libraryRepository.delete(entry)
+        } catch {
+            errorMessage = "Couldn't remove \(entry.name): \(error.localizedDescription)"
+            return
+        }
+        LibraryFiles.deleteFiles(for: entry, in: dependencies.storage)
+        reload()
     }
 
     /// Uploads the signed IPA to the user's configured relay server (see
@@ -105,16 +146,30 @@ struct LibraryView: View {
             guard case .openURL(let url) = handoff else { return }
             activityStore.update(id: recordID) {
                 $0.state = .installing
-                $0.statusDescription = "Handed off to the system installer."
+                $0.statusDescription = "Opening the iOS installer…"
             }
             // SwiftUI's `openURL` environment action — a fire-and-forget call with no completion
             // handler — is unreliable for special URL schemes like `itms-services://` on recent
             // iOS versions (confirmed via developer reports: `UIApplication.shared.open` without
             // an explicit completion handler silently no-ops in the same way). Calling the UIKit
             // API directly, with a completion handler, is the documented workaround.
-            await withCheckedContinuation { continuation in
-                UIApplication.shared.open(url, options: [:]) { _ in
-                    continuation.resume()
+            let didOpen = await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+                UIApplication.shared.open(url, options: [:]) { success in
+                    continuation.resume(returning: success)
+                }
+            }
+            // Sideforge can't observe whether the user confirms iOS's own install prompt or
+            // whether it then completes, so this stops at "handed off" rather than guessing
+            // "installed" — see `PipelineState.handedOff`.
+            activityStore.update(id: recordID) {
+                if didOpen {
+                    $0.state = .handedOff
+                    $0.fractionCompleted = 1
+                    $0.statusDescription = "Handed off to iOS — confirm the install prompt."
+                } else {
+                    $0.state = .failed
+                    $0.statusDescription = "iOS couldn't open the install link."
+                    $0.failureReason = "iOS refused to open the install link. Check that your relay server's address is correct and reachable."
                 }
             }
         } catch {

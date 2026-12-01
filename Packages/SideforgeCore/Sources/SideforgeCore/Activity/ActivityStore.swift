@@ -34,6 +34,6 @@ public final class ActivityStore {
     }
 
     public func clearCompleted() {
-        records.removeAll { $0.state.isTerminal }
+        records.removeAll { $0.isFinished }
     }
 }

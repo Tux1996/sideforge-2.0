@@ -18,6 +18,20 @@ public struct ActivityRecord: Identifiable, Codable, Sendable, Hashable {
     public var updatedAt: Date
     public var failureReason: String?
 
+    /// Whether this one operation has reached its own last step. `PipelineState.isTerminal` marks
+    /// the end of a whole IPA's journey, but each record tracks a single step of it — a download
+    /// record legitimately ends at `.downloaded` and a signing record at `.signed`, and those
+    /// should be clearable from the Activity feed too, not stuck there forever.
+    public var isFinished: Bool {
+        if state.isTerminal { return true }
+        switch kind {
+        case .download: return state == .downloaded
+        case .guardScan: return state == .scanComplete
+        case .signing: return state == .signed
+        case .installation: return false
+        }
+    }
+
     public init(
         id: UUID = UUID(),
         appName: String,

@@ -257,6 +257,10 @@ struct SignSheet: View {
             // already fetched; mutating it in place and re-inserting the same object is a legal,
             // idempotent no-op against `modelContext.insert` and simply persists the mutations.
             let entry = existingEntry ?? LibraryEntry(id: state.manifest.bundleIdentifier, name: state.manifest.displayName, bundleIdentifier: state.manifest.bundleIdentifier)
+            // Each signing run writes a brand-new, uniquely-named IPA — remember the one this
+            // replaces so it can be deleted once the new one is safely recorded, instead of
+            // orphaning a full copy of the app in `Signed/` on every re-sign.
+            let previousSignedFileName = entry.signedIPAPath.map { ($0 as NSString).lastPathComponent }
             entry.name = state.manifest.displayName
             entry.availableVersion = state.manifest.version
             entry.originalIPAPath = state.originalIPAURL.lastPathComponent
@@ -268,6 +272,12 @@ struct SignSheet: View {
             entry.signedAt = .now
             entry.installedGuardReportPath = try? dependencies.guardReportStore.save(state.report, forSHA256: output.signedSHA256)
             try dependencies.libraryRepository.insert(entry)
+
+            if let previousSignedFileName, previousSignedFileName != output.signedIPAURL.lastPathComponent {
+                try? FileManager.default.removeItem(
+                    at: dependencies.storage.url(for: .signed).appendingPathComponent(previousSignedFileName)
+                )
+            }
 
             didSignSuccessfully = true
             dismiss()

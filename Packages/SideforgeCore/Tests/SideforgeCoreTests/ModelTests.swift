@@ -4,11 +4,25 @@ import Testing
 @testable import SideforgeCore
 
 struct PipelineStateTests {
-    @Test func onlyInstalledAndFailedAreTerminal() {
+    @Test func onlyInstalledHandedOffAndFailedAreTerminal() {
         for state in PipelineState.allCases {
-            let expected = state == .installed || state == .failed
+            let expected = state == .installed || state == .handedOff || state == .failed
             #expect(state.isTerminal == expected)
         }
+    }
+
+    @Test func eachRecordKindIsFinishedAtItsOwnLastStep() {
+        func record(_ kind: ActivityKind, _ state: PipelineState) -> ActivityRecord {
+            ActivityRecord(appName: "App", kind: kind, state: state, statusDescription: "")
+        }
+        #expect(record(.download, .downloaded).isFinished)
+        #expect(!record(.download, .downloading).isFinished)
+        #expect(record(.guardScan, .scanComplete).isFinished)
+        #expect(record(.signing, .signed).isFinished)
+        #expect(!record(.signing, .signing).isFinished)
+        #expect(!record(.installation, .installing).isFinished)
+        #expect(record(.installation, .handedOff).isFinished)
+        #expect(record(.installation, .failed).isFinished)
     }
 }
 

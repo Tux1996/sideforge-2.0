@@ -21,7 +21,7 @@ struct OnboardingView: View {
             systemImage: "shippingbox.fill",
             tint: .accentColor,
             title: "Inspect it. Sign it.\nTrust it. Install it.",
-            body: "Sideforge is a native, open-source tool for sideloading iOS apps: import an .ipa, sign it with your own certificate, and install it — without depending on a server for the basic workflow."
+            body: "Sideforge is a native, open-source tool for sideloading iOS apps: import an .ipa, check it with Sideforge Guard, and sign it with your own certificate — all on this device. Installing goes through a small relay server you run yourself."
         ),
         Page(
             systemImage: "shield.lefthalf.filled",
@@ -33,7 +33,7 @@ struct OnboardingView: View {
             systemImage: "checkmark.seal.fill",
             tint: .forgeGlow,
             title: "Your Certificates, Your Device",
-            body: "Sign with your own Apple Developer certificate, or ad-hoc with none at all, then install over a local, on-device connection. Sideforge is sideload-only, built for iOS as it actually works today."
+            body: "Sign with your own Apple Developer certificate, or ad-hoc with none at all. To install, add your relay server in Settings → Installation — iOS only installs apps from a real, trusted HTTPS server. Sideforge is sideload-only, built for iOS as it actually works today."
         ),
     ]
 

@@ -33,10 +33,13 @@ struct ActivityStoreTests {
         #expect(store.records[0].fractionCompleted == 0.5)
     }
 
-    @Test func clearCompletedRemovesOnlyTerminalRecords() {
+    @Test func clearCompletedRemovesOnlyFinishedRecords() {
         let store = ActivityStore()
         let installedID = store.begin(
             ActivityRecord(appName: "Apollo", kind: .installation, state: .installed, statusDescription: "Installed")
+        )
+        let signedID = store.begin(
+            ActivityRecord(appName: "Apollo", kind: .signing, state: .signed, statusDescription: "Signed")
         )
         let signingID = store.begin(
             ActivityRecord(appName: "RetroArch", kind: .signing, state: .signing, statusDescription: "Signing…")
@@ -46,5 +49,6 @@ struct ActivityStoreTests {
 
         #expect(store.records.map(\.id) == [signingID])
         #expect(!store.records.map(\.id).contains(installedID))
+        #expect(!store.records.map(\.id).contains(signedID))
     }
 }

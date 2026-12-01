@@ -1,14 +1,12 @@
 import SwiftUI
 
-/// Spec item 30's full Settings section list. Each row already navigates somewhere real (a
-/// placeholder detail screen naming which phase implements it) rather than doing nothing when
-/// tapped — the navigation structure itself is real, even though most destinations aren't built
-/// out yet.
+/// Spec item 30's Settings section list. Every row navigates to a real, working screen — a
+/// section that isn't built yet (Devices, which would need real Apple Developer API access to do
+/// honestly) is left out rather than shown as a dead end.
 struct SettingsView: View {
     private enum Section: String, Identifiable, CaseIterable {
         case certificates = "Certificates"
         case provisioningProfiles = "Provisioning Profiles"
-        case devices = "Devices"
         case sources = "Sources"
         case guardSettings = "Sideforge Guard"
         case reputationProviders = "Reputation Providers"
@@ -29,7 +27,6 @@ struct SettingsView: View {
             switch self {
             case .certificates: "checkmark.seal"
             case .provisioningProfiles: "doc.badge.gearshape"
-            case .devices: "iphone"
             case .sources: "tray.full"
             case .guardSettings: "shield"
             case .reputationProviders: "network"
@@ -56,7 +53,7 @@ struct SettingsView: View {
         var iconTint: Color {
             switch self {
             case .certificates, .provisioningProfiles, .signingDefaults: .indigo
-            case .devices, .installation: .cyan
+            case .installation: .cyan
             case .sources, .downloads: .orange
             case .guardSettings, .reputationProviders: .teal
             case .storage: .gray
@@ -64,24 +61,6 @@ struct SettingsView: View {
             case .appearance: .pink
             case .advanced: .gray
             case .openSourceLicenses, .about: .brown
-            }
-        }
-
-        /// Which phase (ROADMAP.md) actually implements this section — shown on its placeholder
-        /// detail screen so it's clear this is a real navigation target, not a dead end.
-        var implementingPhase: String {
-            switch self {
-            case .certificates, .provisioningProfiles: "Phase 2 — Core IPA Pipeline"
-            case .devices: "Phase 4 — Installation"
-            case .sources: "Phase 5 — Catalog"
-            case .guardSettings: "Phase 3 — Guard"
-            case .reputationProviders: "Phase 7 — Advanced Security"
-            case .signingDefaults: "Phase 2 — Core IPA Pipeline"
-            case .installation: "Phase 4 — Installation"
-            case .downloads, .storage: "Phase 2 — Core IPA Pipeline"
-            case .privacy, .security: "Phase 7 — Advanced Security"
-            case .appearance, .advanced: "Phase 6 — Premium UI"
-            case .openSourceLicenses, .about: "Phase 6 — Premium UI"
             }
         }
     }
@@ -133,26 +112,9 @@ struct SettingsView: View {
                     AboutView()
                 case .openSourceLicenses:
                     OpenSourceLicensesView()
-                default:
-                    SettingsSectionPlaceholder(section: section.rawValue, implementingPhase: section.implementingPhase)
                 }
             }
         }
-    }
-}
-
-private struct SettingsSectionPlaceholder: View {
-    let section: String
-    let implementingPhase: String
-
-    var body: some View {
-        ContentUnavailableView {
-            Label(section, systemImage: "hammer")
-        } description: {
-            Text("\(section) isn't built yet. It's planned for \(implementingPhase) — see ROADMAP.md.")
-        }
-        .navigationTitle(section)
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

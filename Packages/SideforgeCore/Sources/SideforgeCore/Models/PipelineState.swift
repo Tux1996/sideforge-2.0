@@ -14,13 +14,18 @@ public enum PipelineState: String, Codable, Sendable, CaseIterable {
     case signing
     case signed
     case installing
+    /// The signed app has been uploaded and iOS's own installer has been opened on it — the last
+    /// thing Sideforge can truthfully say. Whether the user then confirmed the system install
+    /// prompt, and whether it completed, is outside Sideforge's visibility, so this is
+    /// deliberately distinct from `.installed`.
+    case handedOff
     case installed
     case failed
 
-    /// States from which a failure is still recoverable by retrying the same step.
+    /// The end of a whole pipeline run: nothing further happens to this IPA on its own.
     public var isTerminal: Bool {
         switch self {
-        case .installed, .failed: true
+        case .installed, .handedOff, .failed: true
         default: false
         }
     }

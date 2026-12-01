@@ -1,12 +1,11 @@
 import SideforgeCore
 import SwiftUI
 
-/// The central pipeline status feed — spec item 33. Unlike Discover/Library, this reads real,
-/// live state from `ActivityStore`: it's empty in Phase 1 only because nothing posts to the
-/// store yet (DownloadKit/GuardKit/SigningKit/InstallKit start doing that from Phase 2 on), not
-/// because this view is a placeholder.
+/// The central pipeline status feed — spec item 33. Reads real, live state from
+/// `ActivityStore`: downloads, Guard scans, signing, and installs all post into it.
 struct ActivityView: View {
     @Environment(ActivityStore.self) private var activityStore
+    @State private var isConfirmingClear = false
 
     var body: some View {
         NavigationStack {
@@ -24,6 +23,17 @@ struct ActivityView: View {
                 }
             }
             .navigationTitle("Activity")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Clear") { isConfirmingClear = true }
+                        .disabled(!activityStore.records.contains { $0.isFinished })
+                }
+            }
+            .confirmationDialog("Clear finished activity?", isPresented: $isConfirmingClear, titleVisibility: .visible) {
+                Button("Clear Finished", role: .destructive) { activityStore.clearCompleted() }
+            } message: {
+                Text("Removes completed and failed entries. In-progress operations stay.")
+            }
         }
     }
 }
@@ -38,12 +48,23 @@ private struct ActivityRow: View {
                 .foregroundStyle(record.state.accentColor)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: 4) {
-                Text(record.appName)
-                    .font(.headline)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(record.appName)
+                        .font(.headline)
+                    Spacer()
+                    Text(record.updatedAt, style: .relative)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
                 Text(record.statusDescription)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                if let fractionCompleted = record.fractionCompleted {
+                if let failureReason = record.failureReason, record.state == .failed {
+                    Text(failureReason)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+                if let fractionCompleted = record.fractionCompleted, !record.isFinished {
                     ProgressView(value: fractionCompleted)
                         .tint(record.state.accentColor)
                 }
@@ -69,7 +90,7 @@ private extension PipelineState {
     var accentColor: Color {
         switch self {
         case .failed: .red
-        case .installed, .signed, .downloaded, .scanComplete: .green
+        case .installed, .handedOff, .signed, .downloaded, .scanComplete: .green
         default: .accentColor
         }
     }

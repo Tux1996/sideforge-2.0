@@ -13,6 +13,8 @@ struct StorageView: View {
     @State private var isClearingTemporary = false
     @State private var isPresentingClearCacheConfirmation = false
     @State private var isPresentingClearTemporaryConfirmation = false
+    @State private var isPresentingOrphanConfirmation = false
+    @State private var orphanStatus: String?
 
     private static let byteFormatter: ByteCountFormatter = {
         let formatter = ByteCountFormatter()
@@ -36,6 +38,15 @@ struct StorageView: View {
             } footer: {
                 Text("Both are safe to clear — Cache holds re-derivable data, Temporary holds extraction workspaces from in-progress or finished operations. Neither affects your imported/signed IPAs, certificates, or rule files.")
             }
+
+            Section {
+                Button("Remove Orphaned Files") { isPresentingOrphanConfirmation = true }
+                if let orphanStatus {
+                    Text(orphanStatus).font(.caption).foregroundStyle(.secondary)
+                }
+            } footer: {
+                Text("Deletes imported and signed IPAs and Guard reports that no app in your Library uses any more — for example, apps you imported but never signed. Anything touched in the last 24 hours is kept, so an app you're in the middle of signing is never removed.")
+            }
         }
         .navigationTitle("Storage")
         .task { await reload() }
@@ -45,6 +56,19 @@ struct StorageView: View {
         .confirmationDialog("Clear Temporary Files?", isPresented: $isPresentingClearTemporaryConfirmation, titleVisibility: .visible) {
             Button("Clear Temporary Files", role: .destructive) { Task { await clear(.temporary) } }
         }
+        .confirmationDialog("Remove orphaned files?", isPresented: $isPresentingOrphanConfirmation, titleVisibility: .visible) {
+            Button("Remove Orphaned Files", role: .destructive) { Task { await removeOrphans() } }
+        }
+    }
+
+    private func removeOrphans() async {
+        guard let dependencies else { return }
+        let entries = (try? dependencies.libraryRepository.fetchAll()) ?? []
+        let freed = LibraryFiles.deleteOrphans(referencedBy: entries, in: dependencies.storage)
+        orphanStatus = freed > 0
+            ? "Freed \(Self.byteFormatter.string(fromByteCount: freed))."
+            : "Nothing to remove."
+        await reload()
     }
 
     private func reload() async {
