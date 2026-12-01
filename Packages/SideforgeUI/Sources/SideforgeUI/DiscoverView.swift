@@ -54,6 +54,19 @@ struct DiscoverView: View {
                     }
                 } else {
                     List {
+                        // Importing your own .ipa is a first-class action, not something that only
+                        // exists in an empty state or behind an unlabeled toolbar icon — once any
+                        // source was added, the empty-state button was gone and the toolbar icon
+                        // was the only way left to find it.
+                        Section {
+                            Button {
+                                isImporting = true
+                            } label: {
+                                Label("Import an IPA from Files", systemImage: "square.and.arrow.down")
+                            }
+                            .disabled(isProcessingImport)
+                        }
+
                         if !sourceErrorMessages.isEmpty {
                             Section {
                                 ForEach(sources.filter { sourceErrorMessages[$0.id] != nil }) { source in
@@ -89,19 +102,21 @@ struct DiscoverView: View {
             .toolbar {
                 if !sources.isEmpty {
                     ToolbarItem {
-                        Button {
-                            isPresentingAddSource = true
+                        Menu {
+                            Button {
+                                isImporting = true
+                            } label: {
+                                Label("Import IPA…", systemImage: "square.and.arrow.down")
+                            }
+                            .disabled(isProcessingImport)
+                            Button {
+                                isPresentingAddSource = true
+                            } label: {
+                                Label("Add Source…", systemImage: "tray.and.arrow.down")
+                            }
                         } label: {
-                            Label("Add Source", systemImage: "plus")
+                            Label("Add", systemImage: "plus")
                         }
-                    }
-                    ToolbarItem {
-                        Button {
-                            isImporting = true
-                        } label: {
-                            Label("Import IPA", systemImage: "square.and.arrow.down")
-                        }
-                        .disabled(isProcessingImport)
                     }
                 }
             }
