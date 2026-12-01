@@ -8,6 +8,10 @@ import Foundation
 final class StubRelayHTTPClient: RelayUploadHTTPClient, @unchecked Sendable {
     private(set) var capturedRequest: URLRequest?
     private(set) var capturedBody: Data?
+    private(set) var healthCheckCount = 0
+    /// Fractions reported through `progress` during the upload, to exercise the callback path.
+    var progressFractionsToReport: [Double] = []
+    var healthCheckError: Error?
 
     private let responseData: Data
     private let statusCode: Int
@@ -19,9 +23,21 @@ final class StubRelayHTTPClient: RelayUploadHTTPClient, @unchecked Sendable {
         self.error = error
     }
 
-    func upload(for request: URLRequest, from bodyData: Data) async throws -> (Data, URLResponse) {
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        healthCheckCount += 1
+        if let healthCheckError { throw healthCheckError }
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!
+        return (Data(#"{"status":"ok"}"#.utf8), response)
+    }
+
+    func upload(
+        for request: URLRequest,
+        from bodyData: Data,
+        progress: (@Sendable (Double) -> Void)?
+    ) async throws -> (Data, URLResponse) {
         capturedRequest = request
         capturedBody = bodyData
+        for fraction in progressFractionsToReport { progress?(fraction) }
         if let error {
             throw error
         }

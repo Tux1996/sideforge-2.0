@@ -4,6 +4,9 @@ import SwiftUI
 /// section that isn't built yet (Devices, which would need real Apple Developer API access to do
 /// honestly) is left out rather than shown as a dead end.
 struct SettingsView: View {
+    @Environment(\.sideforgeDependencies) private var dependencies
+    @State private var setup: SetupStatus?
+
     private enum Section: String, Identifiable, CaseIterable {
         case certificates = "Certificates"
         case provisioningProfiles = "Provisioning Profiles"
@@ -70,7 +73,14 @@ struct SettingsView: View {
             List(Section.allCases) { section in
                 NavigationLink(value: section) {
                     Label {
-                        Text(section.rawValue)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(section.rawValue)
+                            if let subtitle = subtitle(for: section) {
+                                Text(subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(subtitle.hasPrefix("Not ") || subtitle.hasPrefix("None") ? Color.orange : Color.secondary)
+                            }
+                        }
                     } icon: {
                         Image(systemName: section.systemImage)
                             .foregroundStyle(.white)
@@ -80,6 +90,7 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Settings")
+            .task { await refreshSetup() }
             .navigationDestination(for: Section.self) { section in
                 switch section {
                 case .certificates:
@@ -114,6 +125,29 @@ struct SettingsView: View {
                     OpenSourceLicensesView()
                 }
             }
+        }
+    }
+}
+
+extension SettingsView {
+    private func refreshSetup() async {
+        guard let dependencies else { return }
+        setup = await SetupStatus.load(dependencies: dependencies)
+    }
+
+    /// One line of live status under the rows where "is this set up?" is the first thing you'd
+    /// want to know — nothing for the rest, rather than filler text on every row.
+    private func subtitle(for section: Section) -> String? {
+        guard let setup else { return nil }
+        switch section {
+        case .certificates:
+            return setup.validCertificateCount > 0 ? "\(setup.validCertificateCount) valid" : "None valid — import one"
+        case .provisioningProfiles:
+            return setup.validProfileCount > 0 ? "\(setup.validProfileCount) valid" : "None valid — import one"
+        case .installation:
+            return setup.canInstall ? "Relay configured" : "Not set up"
+        default:
+            return nil
         }
     }
 }

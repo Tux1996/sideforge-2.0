@@ -271,6 +271,13 @@ struct SignSheet: View {
             entry.provisioningProfileName = selectedProfile?.name
             entry.signedAt = .now
             entry.installedGuardReportPath = try? dependencies.guardReportStore.save(state.report, forSHA256: output.signedSHA256)
+            // Ad-hoc signing has no certificate or profile to lapse, so nothing to track.
+            entry.signingExpiresAt = isAdHoc
+                ? nil
+                : SigningExpiry.earliest(selectedProfile?.expirationDate, selectedCertificate?.expirationDate)
+            entry.iconURL = state.iconURL ?? entry.iconURL
+            entry.lastGuardScore = state.report.score
+            entry.lastGuardClassification = state.report.classification.rawValue
             try dependencies.libraryRepository.insert(entry)
 
             if let previousSignedFileName, previousSignedFileName != output.signedIPAURL.lastPathComponent {

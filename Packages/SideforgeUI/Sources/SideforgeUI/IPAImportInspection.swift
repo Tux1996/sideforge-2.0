@@ -14,12 +14,17 @@ enum IPAImportInspection {
     /// already main-actor-isolated. Without this, passing it across the `async` call from a
     /// nonisolated `static func` is a real data-race risk the compiler correctly flags.
     @MainActor
-    static func inspect(sourceFileURL: URL, dependencies: SideforgeDependencies) async throws -> ImportedAppState {
+    static func inspect(sourceFileURL: URL, iconURL: URL? = nil, dependencies: SideforgeDependencies) async throws -> ImportedAppState {
         let destinationURL = dependencies.storage.url(for: .originals).appendingPathComponent(sourceFileURL.lastPathComponent)
-        if FileManager.default.fileExists(atPath: destinationURL.path) {
-            try FileManager.default.removeItem(at: destinationURL)
+        // Re-signing an app already in the Library inspects the copy that's *already* in
+        // `Originals/`. Treating that as an import would delete the destination and then try to
+        // copy from the file it just deleted — losing the only copy of the original.
+        if sourceFileURL.standardizedFileURL != destinationURL.standardizedFileURL {
+            if FileManager.default.fileExists(atPath: destinationURL.path) {
+                try FileManager.default.removeItem(at: destinationURL)
+            }
+            try FileManager.default.copyItem(at: sourceFileURL, to: destinationURL)
         }
-        try FileManager.default.copyItem(at: sourceFileURL, to: destinationURL)
 
         let workspace = try dependencies.storage.makeTemporaryWorkspace()
         // Nothing downstream references the extraction workspace after `StructuralInspector
@@ -53,7 +58,8 @@ enum IPAImportInspection {
             permissions: result.permissions,
             frameworks: result.frameworks,
             networkIndicators: result.networkIndicators,
-            entitlements: result.entitlements
+            entitlements: result.entitlements,
+            iconURL: iconURL
         )
     }
 }

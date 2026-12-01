@@ -97,3 +97,43 @@ import Testing
         #expect(stub.capturedRequest == nil)
     }
 }
+
+extension RelayInstallerTests {
+    @Test func reportsUploadProgressToTheCaller() async throws {
+        let (package, fileURL) = try Self.makePackage()
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+
+        let responseJSON = Data(#"{"fileName":"a.ipa","manifestUrl":"https://r/m.plist","itmsUrl":"itms-services://?action=download-manifest&url=https://r/m.plist"}"#.utf8)
+        let stub = StubRelayHTTPClient(responseData: responseJSON, statusCode: 200)
+        stub.progressFractionsToReport = [0.25, 0.5, 1.0]
+        let installer = RelayInstaller(baseURL: URL(string: "https://r")!, sharedSecretProvider: { "s" }, httpClient: stub)
+
+        let collected = ProgressCollector()
+        _ = try await installer.install(package, progress: { collected.append($0) })
+
+        #expect(collected.values == [0.25, 0.5, 1.0])
+    }
+
+    @Test func unreachableRelayFailsFastBeforeUploading() async throws {
+        let (package, fileURL) = try Self.makePackage()
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+
+        let stub = StubRelayHTTPClient()
+        stub.healthCheckError = URLError(.cannotConnectToHost)
+        let installer = RelayInstaller(baseURL: URL(string: "https://r")!, sharedSecretProvider: { "s" }, httpClient: stub)
+
+        await #expect(throws: RelayInstaller.Failure.self) {
+            _ = try await installer.install(package)
+        }
+        #expect(stub.healthCheckCount == 1)
+        #expect(stub.capturedRequest == nil)
+    }
+}
+
+/// Collects progress fractions reported from a `@Sendable` callback.
+private final class ProgressCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [Double] = []
+    var values: [Double] { lock.lock(); defer { lock.unlock() }; return storage }
+    func append(_ value: Double) { lock.lock(); storage.append(value); lock.unlock() }
+}

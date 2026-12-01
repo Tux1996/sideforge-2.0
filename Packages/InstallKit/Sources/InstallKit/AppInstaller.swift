@@ -7,7 +7,16 @@ import Foundation
 public protocol AppInstaller: Sendable {
     var identifier: String { get }
     var displayName: String { get }
-    func install(_ package: SignedPackage) async throws -> InstallHandoff
+    /// `progress` reports `0...1` while the package is being sent somewhere, for installers that
+    /// have a transfer step; it may be called from any thread and is never called for installers
+    /// that have nothing to transfer.
+    func install(_ package: SignedPackage, progress: (@Sendable (Double) -> Void)?) async throws -> InstallHandoff
+}
+
+extension AppInstaller {
+    public func install(_ package: SignedPackage) async throws -> InstallHandoff {
+        try await install(package, progress: nil)
+    }
 }
 
 /// What an `AppInstaller` hands back once it's done its own work: completing an OTA install

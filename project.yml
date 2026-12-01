@@ -49,6 +49,22 @@ targets:
     platform: iOS
     sources:
       - path: App/SideforgeApp
+    # Declares .ipa as a document type so Files, Safari downloads, and AirDrop offer "Open in
+    # Sideforge". The generated keys (GENERATE_INFOPLIST_FILE) still merge in alongside these.
+    info:
+      path: App/SideforgeApp/Info.plist
+      properties:
+        # XcodeGen's generated plist would otherwise pin literal 1.0 / 1 and silently override
+        # MARKETING_VERSION / CURRENT_PROJECT_VERSION above.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: iOS App Archive
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.apple.itunes.ipa
+        LSSupportsOpeningDocumentsInPlace: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.sideforge.app
@@ -78,6 +94,7 @@ targets:
       - package: SigningKit
       - package: InstallKit
       - package: CatalogKit
+      - package: SideforgeUI
 
   SideforgeUITests:
     type: bundle.unit-test
@@ -86,6 +103,7 @@ targets:
       - path: App/SideforgeUITests
     dependencies:
       - package: SideforgeUI
+      - package: VaultKit
 
 schemes:
   Sideforge:

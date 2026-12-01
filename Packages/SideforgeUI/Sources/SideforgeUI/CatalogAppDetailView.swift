@@ -114,7 +114,7 @@ struct CatalogAppDetailView: View {
 
             if task.state == .downloaded {
                 do {
-                    importedApp = try await IPAImportInspection.inspect(sourceFileURL: destinationURL, dependencies: dependencies)
+                    importedApp = try await IPAImportInspection.inspect(sourceFileURL: destinationURL, iconURL: app.iconURL, dependencies: dependencies)
                 } catch {
                     errorMessage = (error as? any SideforgeError)?.userFacingMessage ?? error.localizedDescription
                 }

@@ -32,8 +32,23 @@ public struct RelayInstaller: AppInstaller {
         self.httpClient = httpClient
     }
 
-    public func install(_ package: SignedPackage) async throws -> InstallHandoff {
+    public func install(_ package: SignedPackage, progress: (@Sendable (Double) -> Void)? = nil) async throws -> InstallHandoff {
         let secret = try await sharedSecretProvider()
+
+        // Fail fast if the relay can't even be reached (Tailscale off, wrong address) — before
+        // reading and encoding what may be a very large IPA just to learn that after the fact.
+        // Only a transport failure stops here; any HTTP response, even an error one, means the
+        // server is there and the real upload below will report the precise problem.
+        var healthRequest = URLRequest(url: baseURL.appendingPathComponent("health"))
+        healthRequest.timeoutInterval = 6
+        do {
+            _ = try await httpClient.data(for: healthRequest)
+        } catch {
+            throw Failure(
+                userFacingMessage: "Couldn't reach the relay server. Check that it's running and that you're connected to its network (e.g. Tailscale).",
+                technicalDetail: String(describing: error)
+            )
+        }
 
         let fileData: Data
         do {
@@ -56,7 +71,7 @@ public struct RelayInstaller: AppInstaller {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await httpClient.upload(for: request, from: multipart.body)
+            (data, response) = try await httpClient.upload(for: request, from: multipart.body, progress: progress)
         } catch {
             throw Failure(userFacingMessage: "Couldn't reach the relay server.", technicalDetail: String(describing: error))
         }
@@ -94,12 +109,41 @@ public struct RelayInstaller: AppInstaller {
     }
 }
 
-/// One-method networking seam — `URLSession` conforms via the empty extension below (its native
-/// `upload(for:from:delegate:)` default-argument overload satisfies this requirement) — so tests
-/// can substitute a stub instead of hitting real network. Mirrors `GuardKit.ReputationHTTPClient`
-/// exactly, just for uploads rather than plain GETs.
+/// Networking seam so tests can substitute a stub instead of hitting real network. Mirrors
+/// `GuardKit.ReputationHTTPClient`, plus an upload with progress reporting.
 public protocol RelayUploadHTTPClient: Sendable {
-    func upload(for request: URLRequest, from bodyData: Data) async throws -> (Data, URLResponse)
+    func data(for request: URLRequest) async throws -> (Data, URLResponse)
+    func upload(for request: URLRequest, from bodyData: Data, progress: (@Sendable (Double) -> Void)?) async throws -> (Data, URLResponse)
 }
 
-extension URLSession: RelayUploadHTTPClient {}
+extension URLSession: RelayUploadHTTPClient {
+    public func upload(
+        for request: URLRequest,
+        from bodyData: Data,
+        progress: (@Sendable (Double) -> Void)?
+    ) async throws -> (Data, URLResponse) {
+        let delegate = progress.map { UploadProgressDelegate(onProgress: $0) }
+        return try await upload(for: request, from: bodyData, delegate: delegate)
+    }
+}
+
+/// Reports `didSendBodyData` as a fraction. Per-task delegates (iOS 15+) are called on the
+/// session's delegate queue, not the main actor — hence the `@Sendable` closure.
+private final class UploadProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    private let onProgress: @Sendable (Double) -> Void
+
+    init(onProgress: @escaping @Sendable (Double) -> Void) {
+        self.onProgress = onProgress
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didSendBodyData bytesSent: Int64,
+        totalBytesSent: Int64,
+        totalBytesExpectedToSend: Int64
+    ) {
+        guard totalBytesExpectedToSend > 0 else { return }
+        onProgress(min(1, Double(totalBytesSent) / Double(totalBytesExpectedToSend)))
+    }
+}

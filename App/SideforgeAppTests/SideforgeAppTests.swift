@@ -3,6 +3,7 @@ import Foundation
 import GuardKit
 import InstallKit
 import SideforgeCore
+import SideforgeUI
 import SigningKit
 import Testing
 import VaultKit
@@ -21,7 +22,9 @@ struct SideforgeAppTests {
         let dependencies = AppDependencies()
 
         #expect(dependencies.activityStore.records.isEmpty)
-        #expect(dependencies.installer.identifier == "com.sideforge.installer.manifest")
+        // Install is relay-based and only exists once the user configures a relay server — a
+        // fresh composition root has none, so nothing should be handed out yet.
+        #expect(dependencies.uiDependencies.currentInstaller() == nil || RelayInstallSettings.baseURL != nil)
     }
 
     @Test func riskEngineAndSigningEngineAgreeOnAnUnsignedApp() async throws {

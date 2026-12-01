@@ -35,6 +35,20 @@ public final class LibraryEntry {
     /// before this field existed, or if saving the report failed at sign time (non-fatal: it
     /// just means no diff can be shown for this app's next update).
     public var installedGuardReportPath: String?
+    /// When the signing identity used for `signedIPAPath` stops working — the earlier of the
+    /// certificate's and provisioning profile's expiry. `nil` for ad-hoc signing (nothing to
+    /// expire) and for entries signed before this field existed. Drives the Library's "expires
+    /// in N days" line and re-sign prompt; free developer profiles lapse after only 7 days.
+    public var signingExpiresAt: Date?
+    /// The catalog's icon for this app, when it came from a source that provides one. A signed
+    /// IPA's own icon can't be extracted (no public API for `Assets.car`), so this is the only
+    /// way the Library can show a real icon instead of initials.
+    public var iconURL: URL?
+    /// The Guard verdict at the time it was signed, so Library can show it without re-scanning.
+    /// `lastGuardClassification` holds `GuardKit.RiskClassification`'s raw value — kept as a
+    /// string here because `SideforgeCore` can't depend on `GuardKit`.
+    public var lastGuardScore: Int?
+    public var lastGuardClassification: String?
 
     public init(
         id: String,
@@ -51,7 +65,11 @@ public final class LibraryEntry {
         provisioningProfileName: String? = nil,
         signedAt: Date? = nil,
         addedAt: Date = .now,
-        installedGuardReportPath: String? = nil
+        installedGuardReportPath: String? = nil,
+        signingExpiresAt: Date? = nil,
+        iconURL: URL? = nil,
+        lastGuardScore: Int? = nil,
+        lastGuardClassification: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -68,6 +86,10 @@ public final class LibraryEntry {
         self.signedAt = signedAt
         self.addedAt = addedAt
         self.installedGuardReportPath = installedGuardReportPath
+        self.signingExpiresAt = signingExpiresAt
+        self.iconURL = iconURL
+        self.lastGuardScore = lastGuardScore
+        self.lastGuardClassification = lastGuardClassification
     }
 
     public var hasUpdateAvailable: Bool {
