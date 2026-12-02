@@ -2,13 +2,15 @@
 
 **Inspect it. Sign it. Trust it. Install it.**
 
-Sideforge is a native, open-source iOS application for sideloading: discovering or importing `.ipa` files, running local static security analysis against them, signing them with your own certificates, and installing them — without depending on a server for any of the basic workflow.
+Sideforge is a native, open-source iOS application for sideloading: discovering or importing `.ipa` files, running local static security analysis against them, and signing them with your own certificates — all on the device. Installing is the one step that needs a small relay server you run yourself (see below).
 
-Sideforge is **sideload-only**. It is built for the actual technical and security constraints of iOS as it exists today, not around App Store review requirements — and it does not pretend iOS APIs exist when they don't. Most operations run entirely on-device; a private Sideforge server may later provide optional enhanced analysis, never a hard dependency.
+Sideforge is **sideload-only**. It is built for the actual technical and security constraints of iOS as it exists today, not around App Store review requirements — and it does not pretend iOS APIs exist when they don't. Inspecting, scanning and signing run entirely on-device. iOS only accepts over-the-air installs from a publicly trusted HTTPS server, so **Install uploads the signed IPA to a relay server you run and control** — nothing goes to any server of ours, and the relay is optional if you only want to inspect and sign.
 
 ## Status
 
-**Phase 1 — Architectural Foundation.** The module structure, core protocols and models, documentation, and a compiling four-tab navigation shell exist. No feature is fully implemented yet. See [ROADMAP.md](ROADMAP.md) for the full phase plan and [ARCHITECTURE.md](ARCHITECTURE.md) for the module graph.
+Working end to end on a real device: browse sources (AltStore-format feeds and GitHub Releases) or import an `.ipa` (including via Share → Open in Sideforge), get a Guard report, sign with your own certificate and profile, and install through your relay server. The Library tracks each app's signing expiry and sends reminders before it lapses, and catalog apps with a newer version offer a one-tap update that still shows the security diff first.
+
+See [ROADMAP.md](ROADMAP.md) for what's done and what's next, and [ARCHITECTURE.md](ARCHITECTURE.md) for the module graph.
 
 ## Why another sideloading tool?
 
