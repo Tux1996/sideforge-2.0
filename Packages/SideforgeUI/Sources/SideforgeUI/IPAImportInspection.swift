@@ -19,9 +19,18 @@ enum IPAImportInspection {
         // Re-signing an app already in the Library inspects the copy that's *already* in
         // `Originals/`. Treating that as an import would delete the destination and then try to
         // copy from the file it just deleted — losing the only copy of the original.
-        if sourceFileURL.standardizedFileURL != destinationURL.standardizedFileURL {
+        let didCopy = sourceFileURL.standardizedFileURL != destinationURL.standardizedFileURL
+        if didCopy {
             try await copyOriginal(from: sourceFileURL, to: destinationURL)
         }
+        // A cancelled import (Discover's Cancel button) must not leave the half-imported copy
+        // behind in `Originals/` — nothing in the Library references it, so it would just sit there.
+        func discardCopyIfCancelled() throws {
+            guard Task.isCancelled else { return }
+            if didCopy { try? FileManager.default.removeItem(at: destinationURL) }
+            throw CancellationError()
+        }
+        try discardCopyIfCancelled()
 
         let workspace = try dependencies.storage.makeTemporaryWorkspace()
         // Nothing downstream references the extraction workspace after `StructuralInspector
@@ -45,6 +54,7 @@ enum IPAImportInspection {
             ruleScanner: ruleScanner,
             loadedRuleCount: ruleLoadResult.rules.count
         )
+        try discardCopyIfCancelled()
         let report = RuleBasedRiskEngine().evaluate(findings: result.findings, isIncomplete: result.isIncomplete)
 
         return ImportedAppState(

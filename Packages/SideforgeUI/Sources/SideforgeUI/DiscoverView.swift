@@ -12,6 +12,7 @@ struct DiscoverView: View {
     @Environment(\.sideforgeDependencies) private var dependencies
     @State private var isImporting = false
     @State private var isProcessingImport = false
+    @State private var importTask: Task<Void, Never>?
     @State private var importedApp: ImportedAppState?
     @State private var importErrorMessage: String?
 
@@ -106,7 +107,13 @@ struct DiscoverView: View {
             }
             .overlay {
                 if isProcessingImport {
-                    ProgressView("Inspecting…")
+                    VStack(spacing: 14) {
+                        ProgressView("Inspecting…")
+                        Button("Cancel", role: .cancel) { importTask?.cancel() }
+                            .buttonStyle(.bordered)
+                    }
+                    .padding(24)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 } else if isLoadingCatalog && apps.isEmpty {
                     ProgressView("Loading…")
                 }
@@ -266,10 +273,15 @@ struct DiscoverView: View {
             importErrorMessage = error.localizedDescription
         case .success(let pickedURL):
             isProcessingImport = true
-            Task {
-                defer { isProcessingImport = false }
+            importTask = Task {
+                defer {
+                    isProcessingImport = false
+                    importTask = nil
+                }
                 do {
                     importedApp = try await importIPA(from: pickedURL, dependencies: dependencies)
+                } catch is CancellationError {
+                    // The user tapped Cancel — nothing to report.
                 } catch {
                     importErrorMessage = (error as? any SideforgeError)?.userFacingMessage ?? error.localizedDescription
                 }
