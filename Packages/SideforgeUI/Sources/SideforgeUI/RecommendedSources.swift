@@ -35,6 +35,8 @@ enum RecommendedSources {
     /// Offered as an explicit opt-in on the Sources screen rather than with the starter set: it
     /// includes three aggregators with hundreds to thousands of apps (Build Store alone is a
     /// ~15 MB feed) and feeds Sideforge can't vouch for. Everything still goes through Guard.
+    static let appdbWarning = "These are the public repositories listed at appdb.to/repos. Some are very large (thousands of apps, one feed is ~15 MB), so Discover will load slower, and Sideforge can't vouch for them — they're added as Unverified and every app still gets a Guard scan. You can delete any of them with a swipe in Settings → Sources."
+
     static let appdbPublic: [CatalogSource] = [
         CatalogSource(id: "appdb.28684", name: "Fouad's Source", kind: .altSource, feedURL: URL(string: "https://source.fouadraheb.com/"), trust: .unverified),
         CatalogSource(id: "appdb.26415", name: "iKG Workspace", kind: .altSource, feedURL: URL(string: "https://repo.ikghd.me/repo.json"), trust: .unverified),

@@ -74,7 +74,7 @@ struct SourcesView: View {
             Button("Add All \(RecommendedSources.appdbPublic.count)") { Task { await addAppdbRepos() } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("These are the public repositories listed at appdb.to/repos. Some are very large (thousands of apps, one feed is ~15 MB), so Discover will load slower, and Sideforge can't vouch for them — they're added as Unverified and every app still gets a Guard scan. You can delete any of them with a swipe.")
+            Text(RecommendedSources.appdbWarning)
         }
         .sheet(isPresented: $isPresentingAddSheet) {
             AddSourceSheet { source in

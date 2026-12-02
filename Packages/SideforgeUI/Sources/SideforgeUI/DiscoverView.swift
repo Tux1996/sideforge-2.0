@@ -20,6 +20,7 @@ struct DiscoverView: View {
     @State private var sourceErrorMessages: [String: String] = [:]
     @State private var isLoadingCatalog = false
     @State private var isPresentingAddSource = false
+    @State private var isConfirmingAppdbRepos = false
     @State private var searchText = ""
     @State private var libraryEntries: [LibraryEntry] = []
     /// Tab switches re-run `.task`; without this, every visit to Discover refetched every source.
@@ -114,6 +115,11 @@ struct DiscoverView: View {
                             } label: {
                                 Label("Add Source…", systemImage: "tray.and.arrow.down")
                             }
+                            Button {
+                                isConfirmingAppdbRepos = true
+                            } label: {
+                                Label("Add appdb Public Repos…", systemImage: "square.stack.3d.up")
+                            }
                         } label: {
                             Label("Add", systemImage: "plus")
                         }
@@ -121,6 +127,16 @@ struct DiscoverView: View {
                 }
             }
             .fileImporter(isPresented: $isImporting, allowedContentTypes: [Self.ipaContentType], onCompletion: handleImportResult)
+            .confirmationDialog(
+                "Add \(RecommendedSources.appdbPublic.count) appdb repos?",
+                isPresented: $isConfirmingAppdbRepos,
+                titleVisibility: .visible
+            ) {
+                Button("Add All \(RecommendedSources.appdbPublic.count)") { Task { await addAppdbRepos() } }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(RecommendedSources.appdbWarning)
+            }
             .sheet(isPresented: $isPresentingAddSource) {
                 AddSourceSheet { source in
                     Task { await addSource(source) }
@@ -211,6 +227,14 @@ struct DiscoverView: View {
     private func addRecommendedSources() async {
         guard let dependencies else { return }
         for source in RecommendedSources.all {
+            try? await dependencies.sourceRepository.addSource(source)
+        }
+        await loadCatalog()
+    }
+
+    private func addAppdbRepos() async {
+        guard let dependencies else { return }
+        for source in RecommendedSources.appdbPublic {
             try? await dependencies.sourceRepository.addSource(source)
         }
         await loadCatalog()
