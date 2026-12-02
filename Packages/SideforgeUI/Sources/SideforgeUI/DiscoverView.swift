@@ -21,6 +21,7 @@ struct DiscoverView: View {
     @State private var isLoadingCatalog = false
     @State private var isPresentingAddSource = false
     @State private var isConfirmingAppdbRepos = false
+    @State private var setup: SetupStatus?
     @State private var searchText = ""
     @State private var libraryEntries: [LibraryEntry] = []
     /// Tab switches re-run `.task`; without this, every visit to Discover refetched every source.
@@ -42,16 +43,27 @@ struct DiscoverView: View {
         NavigationStack {
             Group {
                 if sources.isEmpty && !isLoadingCatalog {
-                    ContentUnavailableView {
-                        Label("No Sources Added", systemImage: "safari")
-                    } description: {
-                        Text("Add a source or import an IPA directly to start browsing apps.")
-                    } actions: {
-                        Button("Add Recommended Sources") { Task { await addRecommendedSources() } }
-                            .buttonStyle(.borderedProminent)
-                        Button("Add Source") { isPresentingAddSource = true }
-                        Button("Import IPA") { isImporting = true }
-                            .disabled(isProcessingImport)
+                    // A List rather than a bare ContentUnavailableView so the "Get Ready"
+                    // checklist can sit beneath it — a first-time user lands here, and it's the
+                    // one screen that explains what signing and installing still need.
+                    List {
+                        Section {
+                            ContentUnavailableView {
+                                Label("No Sources Added", systemImage: "safari")
+                            } description: {
+                                Text("Add a source or import an IPA directly to start browsing apps.")
+                            } actions: {
+                                Button("Add Recommended Sources") { Task { await addRecommendedSources() } }
+                                    .buttonStyle(.borderedProminent)
+                                Button("Add Source") { isPresentingAddSource = true }
+                                Button("Import IPA") { isImporting = true }
+                                    .disabled(isProcessingImport)
+                            }
+                            .listRowBackground(Color.clear)
+                        }
+                        if let setup, !setup.isComplete {
+                            SetupChecklistSection(status: setup)
+                        }
                     }
                 } else {
                     List {
@@ -163,6 +175,7 @@ struct DiscoverView: View {
                 // Sources are managed in Settings, so on every visit compare what's saved with
                 // what's loaded: unchanged → keep the instant cached view; added or removed →
                 // reload now instead of waiting for a pull-to-refresh.
+                if let dependencies { setup = await SetupStatus.load(dependencies: dependencies) }
                 let saved = (try? await dependencies?.sourceRepository.sources()) ?? []
                 guard !hasLoadedOnce || Set(saved.map(\.id)) != Set(sources.map(\.id)) else { return }
                 hasLoadedOnce = true

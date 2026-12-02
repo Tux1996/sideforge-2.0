@@ -104,4 +104,53 @@ struct GitHubReleasesSourceProviderTests {
             try await provider.fetchApps(from: source)
         }
     }
+
+    private static func release(_ tag: String, prerelease: Bool, assets: [String]) -> String {
+        let items = assets.map {
+            "{\"name\":\"\($0)\",\"browser_download_url\":\"https://example.com/\(tag)/\($0)\",\"size\":1}"
+        }.joined(separator: ",")
+        return "{\"tag_name\":\"\(tag)\",\"name\":null,\"body\":null,\"draft\":false,\"prerelease\":\(prerelease),\"assets\":[\(items)]}"
+    }
+
+    @Test func collapsesToTheNewestStableReleasePerApp() async throws {
+        // Newest-first, as GitHub returns them: a nightly, an alpha, then three stable builds.
+        let json = "[" + [
+            Self.release("nightly", prerelease: true, assets: ["App.ipa"]),
+            Self.release("v0.7.0-alpha", prerelease: true, assets: ["App.ipa"]),
+            Self.release("v0.6.4", prerelease: false, assets: ["App.ipa"]),
+            Self.release("v0.6.3", prerelease: false, assets: ["App.ipa"]),
+            Self.release("v0.6.2", prerelease: false, assets: ["App.ipa"]),
+        ].joined(separator: ",") + "]"
+        let provider = GitHubReleasesSourceProvider(httpClient: StubHTTPClient(data: Data(json.utf8)))
+
+        let apps = try await provider.fetchApps(from: makeSource(feedURL: "https://github.com/owner/App"))
+
+        #expect(apps.count == 1)
+        #expect(apps.first?.version == "v0.6.4")
+    }
+
+    @Test func fallsBackToTheNewestPrereleaseWhenThereIsNoStableBuild() async throws {
+        let json = "[" + [
+            Self.release("nightly", prerelease: true, assets: ["App.ipa"]),
+            Self.release("older-nightly", prerelease: true, assets: ["App.ipa"]),
+        ].joined(separator: ",") + "]"
+        let provider = GitHubReleasesSourceProvider(httpClient: StubHTTPClient(data: Data(json.utf8)))
+
+        let apps = try await provider.fetchApps(from: makeSource(feedURL: "https://github.com/owner/App"))
+
+        #expect(apps.map(\.version) == ["nightly"])
+    }
+
+    @Test func keepsDistinctAppsFromTheSameRepository() async throws {
+        let json = "[" + [
+            Self.release("v2", prerelease: false, assets: ["Lite.ipa", "Full.ipa"]),
+            Self.release("v1", prerelease: false, assets: ["Lite.ipa", "Full.ipa"]),
+        ].joined(separator: ",") + "]"
+        let provider = GitHubReleasesSourceProvider(httpClient: StubHTTPClient(data: Data(json.utf8)))
+
+        let apps = try await provider.fetchApps(from: makeSource(feedURL: "https://github.com/owner/App"))
+
+        #expect(apps.count == 2)
+        #expect(apps.allSatisfy { $0.version == "v2" })
+    }
 }

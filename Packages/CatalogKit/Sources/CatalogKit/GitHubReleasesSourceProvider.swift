@@ -70,23 +70,44 @@ public struct GitHubReleasesSourceProvider: SourceProvider {
             )
         }
 
-        return releases
-            .filter { !$0.draft }
-            .flatMap { release -> [CatalogApp] in
-                let ipaAssets = release.assets.filter(\.isIPA)
-                return ipaAssets.map { asset in
-                    CatalogApp(
-                        id: "\(source.id).\(release.tagName).\(asset.name)",
-                        name: ipaAssets.count > 1 ? "\(repository.name) (\(asset.name.dropLast(4)))" : repository.name,
-                        developerName: repository.owner,
-                        version: release.tagName,
-                        releaseNotes: release.body,
-                        downloadURL: asset.browserDownloadURL,
-                        declaredSizeInBytes: asset.size,
-                        source: source
-                    )
+        return Self.latestPerApp(from: releases, repository: repository, source: source)
+    }
+
+    /// A repository's Releases page lists every build ever published, which turned Discover into
+    /// a wall of near-identical rows (SideStore alone produced a dozen). Collapse to one entry per
+    /// app: the newest *stable* release of it, falling back to the newest pre-release only when
+    /// an app has never had a stable one. GitHub returns releases newest-first, so "first seen"
+    /// is "newest". Order of first appearance is preserved.
+    static func latestPerApp(from releases: [GitHubRelease], repository: Repository, source: CatalogSource) -> [CatalogApp] {
+        var order: [String] = []
+        var chosen: [String: (app: CatalogApp, isPrerelease: Bool)] = [:]
+
+        for release in releases where !release.draft {
+            let ipaAssets = release.assets.filter(\.isIPA)
+            for asset in ipaAssets {
+                let name = ipaAssets.count > 1 ? "\(repository.name) (\(asset.name.dropLast(4)))" : repository.name
+                let app = CatalogApp(
+                    id: "\(source.id).\(release.tagName).\(asset.name)",
+                    name: name,
+                    developerName: repository.owner,
+                    version: release.tagName,
+                    releaseNotes: release.body,
+                    downloadURL: asset.browserDownloadURL,
+                    declaredSizeInBytes: asset.size,
+                    source: source
+                )
+                if let existing = chosen[name] {
+                    // Only a stable build may displace an earlier-seen pre-release.
+                    if existing.isPrerelease && !release.prerelease {
+                        chosen[name] = (app, false)
+                    }
+                } else {
+                    order.append(name)
+                    chosen[name] = (app, release.prerelease)
                 }
             }
+        }
+        return order.compactMap { chosen[$0]?.app }
     }
 
     struct Repository {
