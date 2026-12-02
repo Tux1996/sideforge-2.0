@@ -106,6 +106,16 @@ struct SignSheet: View {
                                     .font(.caption)
                                     .foregroundStyle(.orange)
                             }
+                            // The "profile cannot be installed on this device" error, caught before
+                            // signing rather than after a failed install. Only possible once the user
+                            // has told Sideforge this phone's UDID (Settings → Devices).
+                            if let profile = profiles.first(where: { $0.id == selectedProfileID }),
+                               let udid = DeviceSettings.thisDeviceUDID,
+                               DeviceCoverage.profile(profile, coversUDID: udid) == false {
+                                Label("This profile doesn't list this phone, so apps signed with it won't install here. Pick another profile, or add this device in your Apple Developer account and re-import.", systemImage: "xmark.octagon.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                            }
                         }
                     }
                 }

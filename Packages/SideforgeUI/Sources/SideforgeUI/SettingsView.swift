@@ -1,15 +1,18 @@
 import SwiftUI
 
 /// Spec item 30's Settings section list. Every row navigates to a real, working screen — a
-/// section that isn't built yet (Devices, which would need real Apple Developer API access to do
-/// honestly) is left out rather than shown as a dead end.
+/// section that isn't built yet is left out rather than shown as a dead end. (Devices is read-only:
+/// it shows what the provisioning profiles say, since registering devices would need real Apple
+/// Developer API access.)
 struct SettingsView: View {
     @Environment(\.sideforgeDependencies) private var dependencies
     @State private var setup: SetupStatus?
+    @State private var devicesSubtitle: String?
 
     private enum Section: String, Identifiable, CaseIterable {
         case certificates = "Certificates"
         case provisioningProfiles = "Provisioning Profiles"
+        case devices = "Devices"
         case sources = "Sources"
         case guardSettings = "Sideforge Guard"
         case reputationProviders = "Reputation Providers"
@@ -30,6 +33,7 @@ struct SettingsView: View {
             switch self {
             case .certificates: "checkmark.seal"
             case .provisioningProfiles: "doc.badge.gearshape"
+            case .devices: "iphone.gen3"
             case .sources: "tray.full"
             case .guardSettings: "shield"
             case .reputationProviders: "network"
@@ -57,6 +61,7 @@ struct SettingsView: View {
             switch self {
             case .certificates, .provisioningProfiles, .signingDefaults: .indigo
             case .installation: .cyan
+            case .devices: .green
             case .sources, .downloads: .orange
             case .guardSettings, .reputationProviders: .teal
             case .storage: .gray
@@ -97,6 +102,8 @@ struct SettingsView: View {
                     CertificatesView()
                 case .provisioningProfiles:
                     ProvisioningProfilesView()
+                case .devices:
+                    DevicesView()
                 case .installation:
                     RelayInstallSettingsView()
                 case .sources:
@@ -133,6 +140,18 @@ extension SettingsView {
     private func refreshSetup() async {
         guard let dependencies else { return }
         setup = await SetupStatus.load(dependencies: dependencies)
+        let profiles = (try? await dependencies.certificateVault.provisioningProfiles()) ?? []
+        if let udid = DeviceSettings.thisDeviceUDID {
+            switch DeviceCoverage.verdict(forUDID: udid, in: profiles) {
+            case .covered: devicesSubtitle = "This phone is covered"
+            case .onlyExpired: devicesSubtitle = "Not covered — profile expired"
+            case .notCovered: devicesSubtitle = "Not covered — this phone isn't in your profiles"
+            case .noProfiles: devicesSubtitle = nil
+            }
+        } else {
+            let count = DeviceCoverage.devices(in: profiles).count
+            devicesSubtitle = count > 0 ? "\(count) in your profiles" : nil
+        }
     }
 
     /// One line of live status under the rows where "is this set up?" is the first thing you'd
@@ -144,6 +163,8 @@ extension SettingsView {
             return setup.validCertificateCount > 0 ? "\(setup.validCertificateCount) valid" : "None valid — import one"
         case .provisioningProfiles:
             return setup.validProfileCount > 0 ? "\(setup.validProfileCount) valid" : "None valid — import one"
+        case .devices:
+            return devicesSubtitle
         case .installation:
             return setup.canInstall ? "Relay configured" : "Not set up"
         default:

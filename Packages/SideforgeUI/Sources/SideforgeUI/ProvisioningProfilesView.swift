@@ -30,6 +30,13 @@ struct ProvisioningProfilesView: View {
                         if let applicationIdentifier = profile.applicationIdentifier {
                             Text(applicationIdentifier).font(.caption2).foregroundStyle(.secondary)
                         }
+                        if !profile.provisionedDeviceUDIDs.isEmpty {
+                            let count = profile.provisionedDeviceUDIDs.count
+                            let coversThisPhone = DeviceSettings.thisDeviceUDID.flatMap { DeviceCoverage.profile(profile, coversUDID: $0) }
+                            Text("\(count) device\(count == 1 ? "" : "s")" + (coversThisPhone == true ? " · includes this phone" : coversThisPhone == false ? " · doesn't include this phone" : ""))
+                                .font(.caption2)
+                                .foregroundStyle(coversThisPhone == false ? .red : .secondary)
+                        }
                         if let expirationDate = profile.expirationDate {
                             Text(profile.isExpired ? "Expired \(expirationDate.formatted(date: .abbreviated, time: .omitted))" : "Expires \(expirationDate.formatted(date: .abbreviated, time: .omitted))")
                                 .font(.caption2)
