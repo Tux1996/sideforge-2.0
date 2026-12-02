@@ -24,8 +24,11 @@ struct DiscoverView: View {
     @State private var isConfirmingAppdbRepos = false
     @State private var setup: SetupStatus?
     @State private var searchText = ""
+    /// `apps` with each source's builds of one app collapsed into a single row.
+    @State private var groups: [CatalogAppGroup] = []
+    @State private var groupsByAppID: [String: CatalogAppGroup] = [:]
     @State private var searchIndex = CatalogSearchIndex()
-    @State private var searchResults: [CatalogApp] = []
+    @State private var searchResults: [CatalogAppGroup] = []
     /// The query `searchResults` belongs to — "no matches" is only claimed once it's current.
     @State private var resultsQuery = ""
     @State private var libraryEntries: [LibraryEntry] = []
@@ -37,8 +40,8 @@ struct DiscoverView: View {
 
     /// Thousands of apps are possible once a few large feeds are added, so results are computed
     /// off the keystroke (see the `.task(id:)` below) rather than on every redraw.
-    private var filteredApps: [CatalogApp] {
-        isShowingResults ? searchResults : apps
+    private var filteredGroups: [CatalogAppGroup] {
+        isShowingResults ? searchResults : groups
     }
 
     private var isShowingResults: Bool {
@@ -74,15 +77,17 @@ struct DiscoverView: View {
             }
 
             Section {
-                ForEach(filteredApps) { app in
-                    NavigationLink(value: app) {
-                        CatalogAppRow(app: app, status: CatalogLibraryMatcher.status(for: app, in: libraryEntries))
+                ForEach(filteredGroups) { group in
+                    NavigationLink(value: group) {
+                        CatalogAppRow(
+                            app: group.latest,
+                            versionCount: group.versions.count,
+                            status: CatalogLibraryMatcher.status(for: group.latest, in: libraryEntries)
+                        )
                     }
                 }
             } header: {
-                if isShowingResults {
-                    Text("\(searchResults.count) result\(searchResults.count == 1 ? "" : "s")")
-                }
+                CatalogListHeader(groups: filteredGroups, isSearching: isShowingResults)
             }
         }
     }
@@ -125,17 +130,10 @@ struct DiscoverView: View {
                     .searchable(
                         text: $searchText,
                         placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: "Search \(apps.count) apps"
+                        prompt: "Search \(groups.count) apps"
                     )
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
-                    .onChange(of: apps) { _, newApps in
-                        searchIndex = CatalogSearchIndex(apps: newApps)
-                        if !searchText.isEmpty {
-                            searchResults = searchIndex.results(for: searchText)
-                        }
-                    }
-                    .onAppear { searchIndex = CatalogSearchIndex(apps: apps) }
                     .task(id: searchText) {
                         guard !searchText.isEmpty else {
                             searchResults = []
@@ -145,7 +143,7 @@ struct DiscoverView: View {
                         // Wait for a pause in typing before filtering a large catalog.
                         try? await Task.sleep(for: .milliseconds(150))
                         guard !Task.isCancelled else { return }
-                        searchResults = searchIndex.results(for: searchText)
+                        searchResults = groupedResults(for: searchText)
                         resultsQuery = searchText
                     }
                     .refreshable { await loadCatalog() }
@@ -215,8 +213,8 @@ struct DiscoverView: View {
             .navigationDestination(item: $importedApp) { state in
                 ImportedAppView(state: state)
             }
-            .navigationDestination(for: CatalogApp.self) { app in
-                CatalogAppDetailView(app: app)
+            .navigationDestination(for: CatalogAppGroup.self) { group in
+                CatalogAppDetailView(app: group.latest, versions: group.versions)
             }
             .alert(
                 "Import Failed",
@@ -242,6 +240,30 @@ struct DiscoverView: View {
         }
     }
 
+    /// The one way `apps` changes, so the grouped rows and search index never lag behind it.
+    private func show(_ newApps: [CatalogApp]) {
+        apps = newApps
+        groups = CatalogAppGroup.grouping(newApps)
+        groupsByAppID = Dictionary(
+            groups.flatMap { group in group.versions.map { ($0.id, group) } },
+            uniquingKeysWith: { first, _ in first }
+        )
+        searchIndex = CatalogSearchIndex(apps: newApps)
+        if !searchText.isEmpty {
+            searchResults = groupedResults(for: searchText)
+        }
+    }
+
+    /// Searches every build, so a match on an older one still finds its app, then lists each app
+    /// once at the position of its best match.
+    private func groupedResults(for query: String) -> [CatalogAppGroup] {
+        var seen: Set<String> = []
+        return searchIndex.results(for: query).compactMap { app in
+            guard let group = groupsByAppID[app.id], seen.insert(group.id).inserted else { return nil }
+            return group
+        }
+    }
+
     /// Stale-while-revalidate: whatever each source returned last time shows immediately, every
     /// source is then refreshed *concurrently* (one slow or dead feed no longer holds up the rest),
     /// and a source that fails keeps showing its cached apps next to its error note instead of
@@ -256,7 +278,7 @@ struct DiscoverView: View {
         libraryEntries = (try? dependencies.libraryRepository.fetchAll()) ?? []
 
         if apps.isEmpty {
-            apps = loadedSources.flatMap { cache.apps(forSourceID: $0.id) ?? [] }
+            show(loadedSources.flatMap { cache.apps(forSourceID: $0.id) ?? [] })
         }
 
         isLoadingCatalog = true
@@ -291,7 +313,7 @@ struct DiscoverView: View {
                 errors[source.id] = result.errorMessage ?? "Couldn't load this source."
             }
         }
-        apps = aggregatedApps
+        show(aggregatedApps)
         sourceErrorMessages = errors
     }
 
@@ -351,10 +373,41 @@ struct DiscoverView: View {
     }
 }
 
+/// Heads Discover's list: the result count while searching, and — whenever builds have been
+/// collapsed — a line saying so, so a shorter list is never a silent one.
+private struct CatalogListHeader: View {
+    let groups: [CatalogAppGroup]
+    let isSearching: Bool
+
+    var body: some View {
+        let hidden = groups.reduce(0) { $0 + $1.olderCount }
+        if isSearching || hidden > 0 {
+            VStack(alignment: .leading, spacing: 4) {
+                if isSearching {
+                    Text("\(groups.count) result\(groups.count == 1 ? "" : "s")")
+                }
+                if hidden > 0 {
+                    // Not a `Label`: inside a `List` it reserves a wide icon column.
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "square.stack.3d.up.fill")
+                        Text("Versions grouped: showing the newest, with \(hidden) older one\(hidden == 1 ? "" : "s") inside")
+                    }
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.tint)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .textCase(nil)
+        }
+    }
+}
+
 /// One Discover row: icon, name, developer · version, the source it came from (coloured by trust),
-/// and — when the app is already in the Library — whether the catalog has an update.
+/// how many versions are grouped behind it, and — when the app is already in the Library —
+/// whether the catalog has an update.
 private struct CatalogAppRow: View {
     let app: CatalogApp
+    let versionCount: Int
     let status: CatalogLibraryStatus
 
     var body: some View {
@@ -366,6 +419,17 @@ private struct CatalogAppRow: View {
                 HStack(spacing: 8) {
                     TrustLabel(trust: app.source.trust, text: app.source.name)
                     statusBadge
+                }
+                if versionCount > 1 {
+                    HStack(spacing: 4) {
+                        Image(systemName: "square.stack.3d.up.fill")
+                        Text("\(versionCount) versions grouped")
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tint)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(.tint.opacity(0.12), in: Capsule())
                 }
             }
         }

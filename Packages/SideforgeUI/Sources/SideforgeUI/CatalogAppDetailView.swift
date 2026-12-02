@@ -8,6 +8,8 @@ import SwiftUI
 /// separate signing/inspection path for catalog-sourced apps.
 struct CatalogAppDetailView: View {
     let app: CatalogApp
+    /// Every build this source lists of the app, newest first — Discover shows them as one row.
+    var versions: [CatalogApp] = []
 
     @Environment(\.sideforgeDependencies) private var dependencies
     @State private var isDownloading = false
@@ -53,6 +55,28 @@ struct CatalogAppDetailView: View {
                     )
                     .font(.caption)
                     .foregroundStyle(.orange)
+                }
+            }
+
+            if versions.count > 1 {
+                Section {
+                    if app.id == versions.first?.id {
+                        NavigationLink {
+                            CatalogVersionsView(versions: versions)
+                        } label: {
+                            Label("All \(versions.count) Versions", systemImage: "square.stack.3d.up.fill")
+                        }
+                    } else {
+                        Label("Older version", systemImage: "clock.arrow.circlepath")
+                    }
+                } header: {
+                    Text("Grouped Versions")
+                } footer: {
+                    if app.id == versions.first?.id {
+                        Text("\(app.source.name) lists this app \(versions.count) times. This is the newest.")
+                    } else {
+                        Text("The newest this source lists is \(versions.first?.version ?? "another build"). Go back to pick a different one.")
+                    }
                 }
             }
 
