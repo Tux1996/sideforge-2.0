@@ -10,6 +10,7 @@ struct SourcesView: View {
     @State private var sources: [CatalogSource] = []
     @State private var isPresentingAddSheet = false
     @State private var errorMessage: String?
+    @State private var isConfirmingAppdbRepos = false
     /// Populated lazily, only when the user taps "Verify" — checking a signature means a real
     /// network call (fetching the feed + its `.sig`), so this never runs unsolicited just from
     /// opening this screen.
@@ -58,11 +59,22 @@ struct SourcesView: View {
         }
         .navigationTitle("Sources")
         .toolbar {
-            Button {
-                isPresentingAddSheet = true
+            Menu {
+                Button("Add a Source…", systemImage: "plus") { isPresentingAddSheet = true }
+                Button("Add appdb Public Repos…", systemImage: "square.stack.3d.up") { isConfirmingAppdbRepos = true }
             } label: {
                 Label("Add", systemImage: "plus")
             }
+        }
+        .confirmationDialog(
+            "Add \(RecommendedSources.appdbPublic.count) appdb repos?",
+            isPresented: $isConfirmingAppdbRepos,
+            titleVisibility: .visible
+        ) {
+            Button("Add All \(RecommendedSources.appdbPublic.count)") { Task { await addAppdbRepos() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("These are the public repositories listed at appdb.to/repos. Some are very large (thousands of apps, one feed is ~15 MB), so Discover will load slower, and Sideforge can't vouch for them — they're added as Unverified and every app still gets a Guard scan. You can delete any of them with a swipe.")
         }
         .sheet(isPresented: $isPresentingAddSheet) {
             AddSourceSheet { source in
@@ -93,6 +105,14 @@ struct SourcesView: View {
         } catch {
             errorMessage = (error as? any SideforgeError)?.userFacingMessage ?? error.localizedDescription
         }
+    }
+
+    private func addAppdbRepos() async {
+        guard let dependencies else { return }
+        for source in RecommendedSources.appdbPublic {
+            try? await dependencies.sourceRepository.addSource(source)
+        }
+        await reload()
     }
 
     private func remove(_ source: CatalogSource) async {

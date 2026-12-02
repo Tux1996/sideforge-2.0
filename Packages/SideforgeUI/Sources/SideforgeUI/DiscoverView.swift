@@ -23,7 +23,7 @@ struct DiscoverView: View {
     @State private var searchText = ""
     @State private var libraryEntries: [LibraryEntry] = []
     /// Tab switches re-run `.task`; without this, every visit to Discover refetched every source.
-    /// Pull-to-refresh and adding a source still reload.
+    /// Pull-to-refresh, and any change to the saved source list, still reload.
     @State private var hasLoadedOnce = false
 
     private static let ipaContentType = UTType(filenameExtension: "ipa") ?? .data
@@ -144,7 +144,11 @@ struct DiscoverView: View {
                 Text(importErrorMessage ?? "")
             }
             .task {
-                guard !hasLoadedOnce else { return }
+                // Sources are managed in Settings, so on every visit compare what's saved with
+                // what's loaded: unchanged → keep the instant cached view; added or removed →
+                // reload now instead of waiting for a pull-to-refresh.
+                let saved = (try? await dependencies?.sourceRepository.sources()) ?? []
+                guard !hasLoadedOnce || Set(saved.map(\.id)) != Set(sources.map(\.id)) else { return }
                 hasLoadedOnce = true
                 await loadCatalog()
             }
