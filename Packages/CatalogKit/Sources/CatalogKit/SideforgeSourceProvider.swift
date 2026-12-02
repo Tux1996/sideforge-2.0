@@ -29,7 +29,7 @@ public struct SideforgeSourceProvider: SourceProvider {
             )
         }
 
-        return feed.apps.compactMap { $0.asCatalogApp(source: source) }
+        return feed.apps.compactMap { $0.asCatalogApp(source: source) }.uniquingIDs()
     }
 
     /// Fetches the feed's raw bytes again (verification must run against exactly what a client

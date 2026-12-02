@@ -27,6 +27,37 @@ public struct AltSourceProvider: SourceProvider {
             )
         }
 
-        return feed.apps.compactMap { $0.asCatalogApp(source: source) }
+        return feed.apps.compactMap { $0.asCatalogApp(source: source) }.uniquingIDs()
+    }
+}
+
+extension Array where Element == CatalogApp {
+    /// App ids are built from source + bundle identifier, and large real-world feeds list the same
+    /// bundle identifier more than once (different tweaks or versions of one app). Duplicate ids
+    /// make SwiftUI lists show and open the wrong row, so repeats get a `#2`, `#3`… suffix; the
+    /// first occurrence keeps its plain id.
+    func uniquingIDs() -> [CatalogApp] {
+        var seen: [String: Int] = [:]
+        return map { app in
+            let count = (seen[app.id] ?? 0) + 1
+            seen[app.id] = count
+            guard count > 1 else { return app }
+            return CatalogApp(
+                id: "\(app.id)#\(count)",
+                name: app.name,
+                developerName: app.developerName,
+                bundleIdentifier: app.bundleIdentifier,
+                version: app.version,
+                iconURL: app.iconURL,
+                screenshotURLs: app.screenshotURLs,
+                summary: app.summary,
+                releaseNotes: app.releaseNotes,
+                downloadURL: app.downloadURL,
+                declaredSHA256: app.declaredSHA256,
+                declaredSizeInBytes: app.declaredSizeInBytes,
+                minimumOSVersion: app.minimumOSVersion,
+                source: app.source
+            )
+        }
     }
 }

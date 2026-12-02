@@ -24,6 +24,10 @@ struct DiscoverView: View {
     @State private var isConfirmingAppdbRepos = false
     @State private var setup: SetupStatus?
     @State private var searchText = ""
+    @State private var searchIndex = CatalogSearchIndex()
+    @State private var searchResults: [CatalogApp] = []
+    /// The query `searchResults` belongs to — "no matches" is only claimed once it's current.
+    @State private var resultsQuery = ""
     @State private var libraryEntries: [LibraryEntry] = []
     /// Tab switches re-run `.task`; without this, every visit to Discover refetched every source.
     /// Pull-to-refresh, and any change to the saved source list, still reload.
@@ -31,12 +35,55 @@ struct DiscoverView: View {
 
     private static let ipaContentType = UTType(filenameExtension: "ipa") ?? .data
 
+    /// Thousands of apps are possible once a few large feeds are added, so results are computed
+    /// off the keystroke (see the `.task(id:)` below) rather than on every redraw.
     private var filteredApps: [CatalogApp] {
-        guard !searchText.isEmpty else { return apps }
-        return apps.filter {
-            $0.name.localizedCaseInsensitiveContains(searchText)
-                || ($0.developerName?.localizedCaseInsensitiveContains(searchText) ?? false)
-                || $0.source.name.localizedCaseInsensitiveContains(searchText)
+        isShowingResults ? searchResults : apps
+    }
+
+    private var isShowingResults: Bool {
+        !searchText.isEmpty && !resultsQuery.isEmpty
+    }
+
+    private var catalogList: some View {
+        List {
+            // Out of the way while searching, so results start at the top.
+            if searchText.isEmpty {
+                // Importing your own .ipa is a first-class action, not something that only
+                // exists in an empty state or behind an unlabeled toolbar icon — once any
+                // source was added, the empty-state button was gone and the toolbar icon
+                // was the only way left to find it.
+                Section {
+                    Button {
+                        isImporting = true
+                    } label: {
+                        Label("Import an IPA from Files", systemImage: "square.and.arrow.down")
+                    }
+                    .disabled(isProcessingImport)
+                }
+
+                if !sourceErrorMessages.isEmpty {
+                    Section {
+                        ForEach(sources.filter { sourceErrorMessages[$0.id] != nil }) { source in
+                            Label("\(source.name): \(sourceErrorMessages[source.id] ?? "")", systemImage: "exclamationmark.triangle")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                }
+            }
+
+            Section {
+                ForEach(filteredApps) { app in
+                    NavigationLink(value: app) {
+                        CatalogAppRow(app: app, status: CatalogLibraryMatcher.status(for: app, in: libraryEntries))
+                    }
+                }
+            } header: {
+                if isShowingResults {
+                    Text("\(searchResults.count) result\(searchResults.count == 1 ? "" : "s")")
+                }
+            }
         }
     }
 
@@ -67,39 +114,43 @@ struct DiscoverView: View {
                         }
                     }
                 } else {
-                    List {
-                        // Importing your own .ipa is a first-class action, not something that only
-                        // exists in an empty state or behind an unlabeled toolbar icon — once any
-                        // source was added, the empty-state button was gone and the toolbar icon
-                        // was the only way left to find it.
-                        Section {
-                            Button {
-                                isImporting = true
-                            } label: {
-                                Label("Import an IPA from Files", systemImage: "square.and.arrow.down")
-                            }
-                            .disabled(isProcessingImport)
-                        }
-
-                        if !sourceErrorMessages.isEmpty {
-                            Section {
-                                ForEach(sources.filter { sourceErrorMessages[$0.id] != nil }) { source in
-                                    Label("\(source.name): \(sourceErrorMessages[source.id] ?? "")", systemImage: "exclamationmark.triangle")
-                                        .font(.caption)
-                                        .foregroundStyle(.orange)
-                                }
-                            }
-                        }
-                        ForEach(filteredApps) { app in
-                            NavigationLink(value: app) {
-                                CatalogAppRow(app: app, status: CatalogLibraryMatcher.status(for: app, in: libraryEntries))
-                            }
+                    // A new List for each new set of results, so they open at the top: reusing
+                    // one kept the old scroll position and hid the best matches above it. The
+                    // search modifiers sit on the wrapper so the field keeps focus across that.
+                    ZStack {
+                        catalogList.id(isShowingResults ? resultsQuery : "")
+                    }
+                    // Pinned under the title: the default placement hides the field once the
+                    // list scrolls, which with thousands of apps made search look missing.
+                    .searchable(
+                        text: $searchText,
+                        placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: "Search \(apps.count) apps"
+                    )
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .onChange(of: apps) { _, newApps in
+                        searchIndex = CatalogSearchIndex(apps: newApps)
+                        if !searchText.isEmpty {
+                            searchResults = searchIndex.results(for: searchText)
                         }
                     }
-                    .searchable(text: $searchText)
+                    .onAppear { searchIndex = CatalogSearchIndex(apps: apps) }
+                    .task(id: searchText) {
+                        guard !searchText.isEmpty else {
+                            searchResults = []
+                            resultsQuery = ""
+                            return
+                        }
+                        // Wait for a pause in typing before filtering a large catalog.
+                        try? await Task.sleep(for: .milliseconds(150))
+                        guard !Task.isCancelled else { return }
+                        searchResults = searchIndex.results(for: searchText)
+                        resultsQuery = searchText
+                    }
                     .refreshable { await loadCatalog() }
                     .overlay {
-                        if filteredApps.isEmpty && !isLoadingCatalog {
+                        if isShowingResults && resultsQuery == searchText && searchResults.isEmpty && !isLoadingCatalog {
                             ContentUnavailableView.search(text: searchText)
                         }
                     }
