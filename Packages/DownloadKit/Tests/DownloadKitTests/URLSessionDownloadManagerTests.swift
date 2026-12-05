@@ -4,6 +4,8 @@ import Testing
 @testable import DownloadKit
 @testable import SideforgeCore
 
+/// Serialized because the tests share `StubURLProtocol`'s table, and `reset()` empties all of it.
+@Suite(.serialized)
 struct URLSessionDownloadManagerTests {
     private static func makeManager() -> URLSessionDownloadManager {
         let configuration = URLSessionConfiguration.ephemeral
@@ -109,5 +111,45 @@ struct URLSessionDownloadManagerTests {
         let finished = try await Self.waitForTerminalState(manager, id: id)
 
         #expect(finished.state == .failed)
+    }
+
+    /// Runs one stubbed download to completion and reports what ended up on disk.
+    private static func download(statusCode: Int = 200, contentType: String? = nil, data: Data) async throws -> (task: DownloadTask, saved: Bool) {
+        let sourceURL = URL(string: "https://example.invalid/\(UUID().uuidString)/App.ipa")!
+        StubURLProtocol.stub(url: sourceURL, statusCode: statusCode, contentType: contentType, data: data)
+
+        let manager = makeManager()
+        let destinationURL = tempDestination()
+        defer { try? FileManager.default.removeItem(at: destinationURL) }
+
+        let id = await manager.enqueue(sourceURL: sourceURL, destinationURL: destinationURL)
+        let finished = try await waitForTerminalState(manager, id: id)
+        return (finished, FileManager.default.fileExists(atPath: destinationURL.path))
+    }
+
+    @Test(arguments: [(404, "no longer works"), (403, "refused"), (503, "had a problem"), (418, "didn't send the file")])
+    func errorStatusFailsWithAReasonAndSavesNothing(statusCode: Int, expectedPhrase: String) async throws {
+        let result = try await Self.download(statusCode: statusCode, data: Data("not found".utf8))
+
+        #expect(result.task.state == .failed)
+        #expect(result.task.failureReason?.contains(expectedPhrase) == true)
+        #expect(result.task.failureReason?.contains("\(statusCode)") == true)
+        #expect(!result.saved)
+    }
+
+    @Test func webPageInPlaceOfTheFileFails() async throws {
+        let result = try await Self.download(contentType: "text/html; charset=utf-8", data: Data("<!doctype html>".utf8))
+
+        #expect(result.task.state == .failed)
+        #expect(result.task.failureReason?.contains("web page") == true)
+        #expect(!result.saved)
+    }
+
+    @Test func archiveMislabelledAsHTMLStillDownloads() async throws {
+        let result = try await Self.download(contentType: "text/html", data: Data("PK\u{03}\u{04}rest".utf8))
+
+        #expect(result.task.state == .downloaded)
+        #expect(result.task.failureReason == nil)
+        #expect(result.saved)
     }
 }

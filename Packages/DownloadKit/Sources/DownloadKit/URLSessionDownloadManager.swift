@@ -101,7 +101,7 @@ public actor URLSessionDownloadManager: DownloadManager {
     /// `temporaryFileURL` has already been moved to a stable location by `SessionDelegate` —
     /// the original `location` `URLSessionDownloadDelegate` hands over is deleted the instant
     /// that delegate call returns, so it can't survive the hop into this actor.
-    func handleFinished(sessionTaskIdentifier: Int, temporaryFileURL: URL) async {
+    func handleFinished(sessionTaskIdentifier: Int, temporaryFileURL: URL, statusCode: Int?, mimeType: String?) async {
         guard let id = taskIDBySessionTaskIdentifier[sessionTaskIdentifier], var task = tasksByID[id] else {
             try? FileManager.default.removeItem(at: temporaryFileURL)
             return
@@ -109,6 +109,12 @@ public actor URLSessionDownloadManager: DownloadManager {
         defer { try? FileManager.default.removeItem(at: temporaryFileURL) }
 
         do {
+            // `URLSession` counts any reply as a finished download, so without this a "page not
+            // found" body is saved as the IPA and surfaces later as a baffling import error.
+            if let failure = Self.rejection(statusCode: statusCode, mimeType: mimeType, fileURL: temporaryFileURL) {
+                throw failure
+            }
+
             if let expected = expectedSHA256ByID[id] {
                 let actual = try Hashing.sha256(ofFileAt: temporaryFileURL)
                 guard actual.caseInsensitiveCompare(expected) == .orderedSame else {
@@ -130,17 +136,65 @@ public actor URLSessionDownloadManager: DownloadManager {
             tasksByID[id] = task
             await post(id, state: .downloaded, statusDescription: "Downloaded", fractionCompleted: 1)
         } catch {
-            task.state = .failed
-            tasksByID[id] = task
             let message = (error as? any SideforgeError)?.userFacingMessage ?? error.localizedDescription
+            task.state = .failed
+            task.failureReason = message
+            tasksByID[id] = task
             await post(id, state: .failed, statusDescription: "Failed", failureReason: message)
         }
     }
 
     func handleCompletedWithError(sessionTaskIdentifier: Int, error: Error) async {
         guard let id = taskIDBySessionTaskIdentifier[sessionTaskIdentifier] else { return }
-        await updateTask(id) { $0.state = .failed }
-        await post(id, state: .failed, statusDescription: "Failed", failureReason: error.localizedDescription)
+        let message = Self.message(for: error)
+        await updateTask(id) {
+            $0.state = .failed
+            $0.failureReason = message
+        }
+        await post(id, state: .failed, statusDescription: "Failed", failureReason: message)
+    }
+
+    // MARK: - Explaining failures
+
+    /// Why a reply that arrived intact still isn't the app that was asked for, if it isn't.
+    private static func rejection(statusCode: Int?, mimeType: String?, fileURL: URL) -> Failure? {
+        if let statusCode, !(200..<300).contains(statusCode) {
+            let message =
+                switch statusCode {
+                case 404, 410:
+                    "The source's download link no longer works (HTTP \(statusCode)). The file has been moved or removed."
+                case 401, 403:
+                    "The source refused the download (HTTP \(statusCode)). It may require a login or subscription, or the link may have expired."
+                case 500...599:
+                    "The source's server had a problem (HTTP \(statusCode)). Try again later."
+                default:
+                    "The source's server didn't send the file (HTTP \(statusCode))."
+                }
+            return Failure(userFacingMessage: message, technicalDetail: "HTTP \(statusCode)")
+        }
+        // Some hosts label files carelessly, so a web page is only rejected if the bytes aren't
+        // a ZIP archive (which is what an IPA is) either.
+        if mimeType?.lowercased() == "text/html", !startsLikeZip(fileURL) {
+            return Failure(
+                userFacingMessage: "The source's link opens a web page instead of an app file, so there's nothing to download.",
+                technicalDetail: "text/html response without a ZIP signature"
+            )
+        }
+        return nil
+    }
+
+    private static func startsLikeZip(_ fileURL: URL) -> Bool {
+        guard let handle = try? FileHandle(forReadingFrom: fileURL) else { return false }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 2)) == Data("PK".utf8)
+    }
+
+    private static func message(for error: Error) -> String {
+        if let error = error as? any SideforgeError { return error.userFacingMessage }
+        if (error as? URLError)?.code == .cannotFindHost {
+            return "The source's download server couldn't be found. The link is probably dead."
+        }
+        return error.localizedDescription
     }
 
     // MARK: - State bookkeeping
@@ -210,7 +264,16 @@ private final class SessionDelegate: NSObject, URLSessionDownloadDelegate, @unch
             Task { [manager] in await manager?.handleCompletedWithError(sessionTaskIdentifier: id, error: failure) }
             return
         }
-        Task { [manager] in await manager?.handleFinished(sessionTaskIdentifier: id, temporaryFileURL: stableTemporaryURL) }
+        let statusCode = (downloadTask.response as? HTTPURLResponse)?.statusCode
+        let mimeType = downloadTask.response?.mimeType
+        Task { [manager] in
+            await manager?.handleFinished(
+                sessionTaskIdentifier: id,
+                temporaryFileURL: stableTemporaryURL,
+                statusCode: statusCode,
+                mimeType: mimeType
+            )
+        }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

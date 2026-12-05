@@ -30,18 +30,20 @@ enum RecommendedSources {
         ),
     ]
 
-    /// The public repositories listed at appdb.to/repos (read from appdb's own public API, each
-    /// feed's real URL — not appdb's cached copy — and each checked to load as an AltStore source).
-    /// Offered as an explicit opt-in on the Sources screen rather than with the starter set: it
-    /// includes three aggregators with hundreds to thousands of apps (Build Store alone is a
-    /// ~15 MB feed) and feeds Sideforge can't vouch for. Everything still goes through Guard.
-    static let appdbWarning = "These are the public repositories listed at appdb.to/repos. Some are very large (thousands of apps, one feed is ~15 MB), so Discover will load slower, and Sideforge can't vouch for them — they're added as Unverified and every app still gets a Guard scan. You can delete any of them with a swipe in Settings → Sources."
+    /// Public repositories listed at appdb.to/repos (read from appdb's own public API, each
+    /// feed's real URL — not appdb's cached copy). Offered as an explicit opt-in on the Sources
+    /// screen rather than with the starter set: it includes an aggregator with thousands of apps
+    /// and feeds Sideforge can't vouch for. Everything still goes through Guard.
+    ///
+    /// Deliberately left out, as checked in December 2026: Mangayomi (feed returns 404),
+    /// Starfiles (every link is on a domain that no longer resolves), Build Store (no entry has a
+    /// download link) and Celestial (every link failed). Several of the rest have some dead links.
+    static let appdbWarning = "These are public repositories listed at appdb.to/repos. One is very large (thousands of apps), so Discover will load slower, and some download links no longer work. Sideforge can't vouch for these sources — they're added as Unverified and every app still gets a Guard scan. You can delete any of them with a swipe in Settings → Sources."
 
     static let appdbPublic: [CatalogSource] = [
         CatalogSource(id: "appdb.28684", name: "Fouad's Source", kind: .altSource, feedURL: URL(string: "https://source.fouadraheb.com/"), trust: .unverified),
         CatalogSource(id: "appdb.26415", name: "iKG Workspace", kind: .altSource, feedURL: URL(string: "https://repo.ikghd.me/repo.json"), trust: .unverified),
         CatalogSource(id: "appdb.28392", name: "RyukSign Source", kind: .altSource, feedURL: URL(string: "https://source.ryuksign.com/"), trust: .unverified),
-        CatalogSource(id: "appdb.27862", name: "Build Store", kind: .altSource, feedURL: URL(string: "https://raw.githubusercontent.com/drphe/KhoIPA/refs/heads/main/upload/repo.buildstore.json"), trust: .unverified),
         CatalogSource(id: "appdb.27792", name: "IPAOMTK Apps", kind: .altSource, feedURL: URL(string: "https://raw.githubusercontent.com/drphe/KhoIPA/main/upload/ipaomtk.json"), trust: .unverified),
         CatalogSource(id: "appdb.27553", name: "AltStore", kind: .altSource, feedURL: URL(string: "https://cdn.altstore.io/file/altstore/apps.json"), trust: .unverified),
         CatalogSource(id: "appdb.27402", name: "Apollo-Reborn", kind: .altSource, feedURL: URL(string: "https://raw.githubusercontent.com/Apollo-Reborn/Apollo-Reborn/main/apps.json"), trust: .unverified),
@@ -49,10 +51,8 @@ enum RecommendedSources {
         CatalogSource(id: "appdb.27400", name: "Apollo-Reborn - No Extensions + GLASS", kind: .altSource, feedURL: URL(string: "https://raw.githubusercontent.com/Apollo-Reborn/Apollo-Reborn/main/apps_noext_glass.json"), trust: .unverified),
         CatalogSource(id: "appdb.25158", name: "driftywinds' Nyx AltStore Repo", kind: .altSource, feedURL: URL(string: "https://raw.githubusercontent.com/driftywinds/driftywinds.github.io/master/AltStore/nyx.json"), trust: .unverified),
         CatalogSource(id: "appdb.22858", name: "Dan's Workshop", kind: .altSource, feedURL: URL(string: "https://github.com/dvntm0/AltStore/raw/refs/heads/main/feather.json"), trust: .unverified),
-        CatalogSource(id: "appdb.17640", name: "Starfiles Repo", kind: .altSource, feedURL: URL(string: "https://www.dropbox.com/scl/fi/4h7db494yx13deqz8cwy9/repo.starfiles.co.2024-8.json?rlkey=miom0pqq0cj6g542uqfjbw1eg&st=5h2fnnfv&raw=1"), trust: .unverified),
         CatalogSource(id: "appdb.22412", name: "YouTubeRebornPlus Source", kind: .altSource, feedURL: URL(string: "https://raw.githubusercontent.com/arichornlover/arichornlover.github.io/main/apps2.json"), trust: .unverified),
         CatalogSource(id: "appdb.22397", name: "Big Zeno repo", kind: .altSource, feedURL: URL(string: "https://pastebin.com/raw/1FdaZTa2"), trust: .unverified),
-        CatalogSource(id: "appdb.22402", name: "Celestial iOS Repo", kind: .altSource, feedURL: URL(string: "https://raw.githubusercontent.com/RealBlackAstronaut/CelestialRepo/main/CelestialRepo.json"), trust: .unverified),
         CatalogSource(id: "appdb.18929", name: "Riftys Repo", kind: .altSource, feedURL: URL(string: "https://raw.githubusercontent.com/notrifty1/riftysrepo/refs/heads/main/reposource.json"), trust: .unverified),
         CatalogSource(id: "appdb.370", name: "Burrito's AltStore", kind: .altSource, feedURL: URL(string: "https://website.burrito.software/altstore/channels/burritosource.json"), trust: .unverified),
     ]

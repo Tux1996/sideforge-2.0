@@ -13,6 +13,8 @@ public struct DownloadTask: Identifiable, Sendable, Hashable {
     public var bytesReceived: Int64
     public var totalBytes: Int64?
     public var lastUpdatedAt: Date
+    /// Why the download failed, in words fit to show the user. `nil` unless `state` is `.failed`.
+    public var failureReason: String?
 
     public init(
         id: UUID = UUID(),

@@ -181,6 +181,7 @@ struct CatalogAppDetailView: View {
         guard let dependencies else { return }
         isDownloading = true
         downloadProgress = nil
+        errorMessage = nil
         defer { isDownloading = false }
 
         let stagingDirectory = dependencies.storage.url(for: .cache).appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -215,7 +216,7 @@ struct CatalogAppDetailView: View {
                 return
             }
             if task.state == .failed {
-                errorMessage = "The download failed."
+                errorMessage = task.failureReason ?? "The download failed."
                 return
             }
             try? await Task.sleep(for: .milliseconds(200))

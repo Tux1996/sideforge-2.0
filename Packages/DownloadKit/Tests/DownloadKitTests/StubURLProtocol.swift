@@ -8,6 +8,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     struct Response {
         let statusCode: Int
         let data: Data
+        let contentType: String?
     }
 
     private static let lock = NSLock()
@@ -15,10 +16,10 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     // hence `nonisolated(unsafe)` rather than a concurrency-safety error.
     private nonisolated(unsafe) static var responses: [URL: Response] = [:]
 
-    static func stub(url: URL, statusCode: Int = 200, data: Data) {
+    static func stub(url: URL, statusCode: Int = 200, contentType: String? = nil, data: Data) {
         lock.lock()
         defer { lock.unlock() }
-        responses[url] = Response(statusCode: statusCode, data: data)
+        responses[url] = Response(statusCode: statusCode, data: data, contentType: contentType)
     }
 
     static func reset() {
@@ -41,7 +42,12 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(.fileDoesNotExist))
             return
         }
-        let httpResponse = HTTPURLResponse(url: url, statusCode: stubbed.statusCode, httpVersion: "HTTP/1.1", headerFields: nil)!
+        let httpResponse = HTTPURLResponse(
+            url: url,
+            statusCode: stubbed.statusCode,
+            httpVersion: "HTTP/1.1",
+            headerFields: stubbed.contentType.map { ["Content-Type": $0] }
+        )!
         client?.urlProtocol(self, didReceive: httpResponse, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: stubbed.data)
         client?.urlProtocolDidFinishLoading(self)
