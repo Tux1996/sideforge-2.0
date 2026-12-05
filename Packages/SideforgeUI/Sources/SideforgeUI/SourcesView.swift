@@ -61,6 +61,7 @@ struct SourcesView: View {
         .toolbar {
             Menu {
                 Button("Add a Source…", systemImage: "plus") { isPresentingAddSheet = true }
+                Button("Add Recommended Sources", systemImage: "star") { Task { await addRecommendedSources() } }
                 Button("Add appdb Public Repos…", systemImage: "square.stack.3d.up") { isConfirmingAppdbRepos = true }
             } label: {
                 Label("Add", systemImage: "plus")
@@ -105,6 +106,14 @@ struct SourcesView: View {
         } catch {
             errorMessage = (error as? any SideforgeError)?.userFacingMessage ?? error.localizedDescription
         }
+    }
+
+    private func addRecommendedSources() async {
+        guard let dependencies else { return }
+        for source in RecommendedSources.all {
+            try? await dependencies.sourceRepository.addSource(source)
+        }
+        await reload()
     }
 
     private func addAppdbRepos() async {

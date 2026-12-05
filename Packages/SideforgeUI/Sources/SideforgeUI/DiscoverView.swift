@@ -184,6 +184,11 @@ struct DiscoverView: View {
                                 Label("Add Source…", systemImage: "tray.and.arrow.down")
                             }
                             Button {
+                                Task { await addRecommendedSources() }
+                            } label: {
+                                Label("Add Recommended Sources", systemImage: "star")
+                            }
+                            Button {
                                 isConfirmingAppdbRepos = true
                             } label: {
                                 Label("Add appdb Public Repos…", systemImage: "square.stack.3d.up")
