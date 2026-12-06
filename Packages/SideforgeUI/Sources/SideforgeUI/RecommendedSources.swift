@@ -1,5 +1,7 @@
 import Foundation
+import CatalogKit
 import SideforgeCore
+import SwiftUI
 
 /// Well-known sources offered one tap away from Discover's empty state and the Add menus, so a
 /// new user isn't staring at a blank screen with no idea what to paste. Fixed ids mean tapping
@@ -72,4 +74,54 @@ enum RecommendedSources {
         CatalogSource(id: "appdb.18929", name: "Riftys Repo", kind: .altSource, feedURL: URL(string: "https://raw.githubusercontent.com/notrifty1/riftysrepo/refs/heads/main/reposource.json"), trust: .unverified),
         CatalogSource(id: "appdb.370", name: "Burrito's AltStore", kind: .altSource, feedURL: URL(string: "https://website.burrito.software/altstore/channels/burritosource.json"), trust: .unverified),
     ]
+
+    /// Adds whichever of `sources` the user doesn't have yet and returns how many that was.
+    /// Ones already present are left alone — re-adding would move them to the end of the list
+    /// and reset anything the user changed — so tapping an Add button twice is harmless.
+    static func add(_ sources: [CatalogSource], to repository: any SourceRepository) async -> Int {
+        let existing = Set(((try? await repository.sources()) ?? []).map(\.id))
+        var added = 0
+        for source in sources where !existing.contains(source.id) {
+            if (try? await repository.addSource(source)) != nil { added += 1 }
+        }
+        return added
+    }
+
+    /// What to tell the user after `add` — without it, adding sources that were already there, or
+    /// whose apps are still loading far down a long list, looks like the button did nothing.
+    static func notice(added: Int, of total: Int) -> String {
+        if added == 0 { return "You already have all \(total) of these sources." }
+        let already = total - added
+        let sources = added == 1 ? "1 source" : "\(added) sources"
+        return "Added \(sources)\(already > 0 ? " (\(already) already there)" : ""). Their apps appear in Discover as they load — search by name to find them."
+    }
+}
+
+/// A banner pinned to the top of a screen after sources are added, so it's seen wherever the
+/// list is scrolled to. Dismisses itself after a few seconds.
+struct SourceAddBanner: View {
+    @Binding var message: String?
+
+    var body: some View {
+        if let text = message {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                Text(text).font(.footnote)
+                Spacer(minLength: 0)
+                Button("Dismiss", systemImage: "xmark") { message = nil }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(12)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal)
+            .padding(.top, 4)
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .task(id: text) {
+                try? await Task.sleep(for: .seconds(8))
+                withAnimation { if message == text { message = nil } }
+            }
+        }
+    }
 }

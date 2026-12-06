@@ -104,6 +104,7 @@ targets:
     dependencies:
       - package: SideforgeUI
       - package: SideforgeCore
+      - package: CatalogKit
       - package: GuardKit
       - package: VaultKit
 

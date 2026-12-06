@@ -11,6 +11,7 @@ struct SourcesView: View {
     @State private var isPresentingAddSheet = false
     @State private var errorMessage: String?
     @State private var isConfirmingAppdbRepos = false
+    @State private var sourceNotice: String?
     /// Populated lazily, only when the user taps "Verify" — checking a signature means a real
     /// network call (fetching the feed + its `.sig`), so this never runs unsolicited just from
     /// opening this screen.
@@ -58,6 +59,7 @@ struct SourcesView: View {
             }
         }
         .navigationTitle("Sources")
+        .safeAreaInset(edge: .top) { SourceAddBanner(message: $sourceNotice.animation()) }
         .toolbar {
             Menu {
                 Button("Add a Source…", systemImage: "plus") { isPresentingAddSheet = true }
@@ -110,17 +112,15 @@ struct SourcesView: View {
 
     private func addRecommendedSources() async {
         guard let dependencies else { return }
-        for source in RecommendedSources.all {
-            try? await dependencies.sourceRepository.addSource(source)
-        }
+        let added = await RecommendedSources.add(RecommendedSources.all, to: dependencies.sourceRepository)
+        sourceNotice = RecommendedSources.notice(added: added, of: RecommendedSources.all.count)
         await reload()
     }
 
     private func addAppdbRepos() async {
         guard let dependencies else { return }
-        for source in RecommendedSources.appdbPublic {
-            try? await dependencies.sourceRepository.addSource(source)
-        }
+        let added = await RecommendedSources.add(RecommendedSources.appdbPublic, to: dependencies.sourceRepository)
+        sourceNotice = RecommendedSources.notice(added: added, of: RecommendedSources.appdbPublic.count)
         await reload()
     }
 

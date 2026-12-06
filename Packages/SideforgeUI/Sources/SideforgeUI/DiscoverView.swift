@@ -22,6 +22,7 @@ struct DiscoverView: View {
     @State private var isLoadingCatalog = false
     @State private var isPresentingAddSource = false
     @State private var isConfirmingAppdbRepos = false
+    @State private var sourceNotice: String?
     @State private var setup: SetupStatus?
     @State private var searchText = ""
     /// `apps` with each source's builds of one app collapsed into a single row.
@@ -52,6 +53,15 @@ struct DiscoverView: View {
         List {
             // Out of the way while searching, so results start at the top.
             if searchText.isEmpty {
+                if isLoadingCatalog && !apps.isEmpty {
+                    Section {
+                        HStack(spacing: 10) {
+                            ProgressView()
+                            Text("Updating sources…").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
                 // Importing your own .ipa is a first-class action, not something that only
                 // exists in an empty state or behind an unlabeled toolbar icon — once any
                 // source was added, the empty-state button was gone and the toolbar icon
@@ -125,6 +135,7 @@ struct DiscoverView: View {
                     ZStack {
                         catalogList.id(isShowingResults ? resultsQuery : "")
                     }
+                    .safeAreaInset(edge: .top) { SourceAddBanner(message: $sourceNotice.animation()) }
                     // Pinned under the title: the default placement hides the field once the
                     // list scrolls, which with thousands of apps made search look missing.
                     .searchable(
@@ -324,17 +335,15 @@ struct DiscoverView: View {
 
     private func addRecommendedSources() async {
         guard let dependencies else { return }
-        for source in RecommendedSources.all {
-            try? await dependencies.sourceRepository.addSource(source)
-        }
+        let added = await RecommendedSources.add(RecommendedSources.all, to: dependencies.sourceRepository)
+        sourceNotice = RecommendedSources.notice(added: added, of: RecommendedSources.all.count)
         await loadCatalog()
     }
 
     private func addAppdbRepos() async {
         guard let dependencies else { return }
-        for source in RecommendedSources.appdbPublic {
-            try? await dependencies.sourceRepository.addSource(source)
-        }
+        let added = await RecommendedSources.add(RecommendedSources.appdbPublic, to: dependencies.sourceRepository)
+        sourceNotice = RecommendedSources.notice(added: added, of: RecommendedSources.appdbPublic.count)
         await loadCatalog()
     }
 
